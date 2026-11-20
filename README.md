@@ -39,7 +39,7 @@ Skapa aldrig issuet med etiketterna direkt (`gh issue create --label utredning,a
 
 **Månadsbudget per repo (bara larm):** botens sidfötter sedan den 1:a summeras. Över `budget.monthly_sek_per_repo` körs vald nivå ändå, men rapporten får en varningsrad (`⚠️ Månadsbudget: …`) och Actions-loggen en varning. Gränsen räknas på uppskattningarna, inte på fakturan. Det verkliga kostnadstaket (spend cap) sätts på Google Cloud-kontot.
 
-**Källor:** utan webbsökning (snabb och standard) instrueras modellen att inte hänvisa till källor som inte finns i underlaget. Riktiga länkar finns bara när grounding är på, under "Referenser & Källor".
+**Källor:** utan webbsökning (snabb och standard) instrueras modellen att inte hänvisa till källor som inte finns i underlaget. Riktiga länkar finns bara när grounding är på, under "Referenser & Källor". Vertex ger källorna som tidsbegränsade omdirigeringar (`vertexaisearch.cloud.google.com/grounding-api-redirect/…`) med bara domännamnet som titel. De löses upp till den verkliga adressen när rapporten skapas (ett steg, målsidan hämtas aldrig); en länk som inte går att lösa upp märks "ej upplöst".
 
 **Sidfoten i varje bot-kommentar** visar plattform (Vertex AI eller AI Studio), nivå och hur den valdes, modell, tokens (in, ut och varav thinking) och en uppskattad kostnad i kronor från pristabellen i konfigurationen. Priserna där är uppskattningar och ska stämmas av mot fakturan.
 

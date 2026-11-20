@@ -576,7 +576,7 @@ def test_merge_stream_over_many_chunks_keeps_text_finish_and_sources():
     assert r.text == "Del 1. Del 2. Del 3."
     assert r.candidates[0].finish_reason == "FinishReason.STOP"
     assert c.validate_response(r)[0] is True
-    assert "[Källa A](https://example.org/a)" in c._extract_sources(r)
+    assert "[example.org/a](https://example.org/a)" in c._extract_sources(r)
 
 
 def test_timeout_after_more_than_120_s_goes_straight_to_the_next_model(monkeypatch):
@@ -628,3 +628,65 @@ def test_no_retry_on_argon_when_it_would_starve_the_reserve(monkeypatch):
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
     assert r.success and fake.models.calls == ["gemini-4-argon", "gemini-3.1-pro-preview"]
     assert "inget omförsök" in r.audit_md
+
+
+# --- källor: grounding-omdirigeringar löses upp ---------------------------------------------------
+
+REDIR = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AUZIYQabc"
+
+
+class FakeHttp:
+    def __init__(self, answers):
+        self.answers = answers          # (metod, url) -> (status, location) eller Exception
+        self.calls = []
+
+    def request(self, method, url, follow_redirects, timeout):
+        assert follow_redirects is False and timeout <= 10
+        self.calls.append(method)
+        a = self.answers.get((method, url), (404, ""))
+        if isinstance(a, Exception):
+            raise a
+        return SimpleNamespace(status_code=a[0], headers={"location": a[1]} if a[1] else {})
+
+
+def grounded(*uris_titles):
+    chunks = [SimpleNamespace(web=SimpleNamespace(uri=u, title=t)) for u, t in uris_titles]
+    return SimpleNamespace(candidates=[SimpleNamespace(grounding_metadata=SimpleNamespace(grounding_chunks=chunks))])
+
+
+def test_redirect_is_resolved_to_the_real_address_without_following_it():
+    http = FakeHttp({("HEAD", REDIR): (302, "https://developer.example.com/docs/ocpp?x=1")})
+    assert c.resolve_source_url(REDIR, http) == "https://developer.example.com/docs/ocpp?x=1"
+    assert http.calls == ["HEAD"]
+
+
+def test_head_not_allowed_falls_back_to_get():
+    http = FakeHttp({("HEAD", REDIR): (405, ""), ("GET", REDIR): (301, "https://a.example/b")})
+    assert c.resolve_source_url(REDIR, http) == "https://a.example/b"
+
+
+@pytest.mark.parametrize("answer", [httpx.ConnectError("x"), (200, ""), (302, "javascript:alert(1)"), (302, "/relativ")])
+def test_unresolvable_redirect_gives_none(answer):
+    assert c.resolve_source_url(REDIR, FakeHttp({("HEAD", REDIR): answer})) is None
+
+
+def test_ordinary_links_are_left_untouched():
+    http = FakeHttp({})
+    assert c.resolve_source_url("https://example.org/a", http) == "https://example.org/a" and http.calls == []
+
+
+def test_sources_show_real_urls_dedupe_and_mark_unresolved():
+    other = REDIR + "def"
+    dead = REDIR + "dead"
+    resolved = {REDIR: "https://developer.example.com/docs/ocpp", other: "https://developer.example.com/docs/ocpp",
+                dead: None}
+    md = c._extract_sources(grounded((REDIR, "example.com"), (other, "example.com"), (dead, "easee.com")),
+                            resolver=resolved.get)
+    assert md.count("developer.example.com/docs/ocpp](https://developer.example.com/docs/ocpp)") == 1
+    assert "[easee.com](" + dead + ") *(omdirigering, ej upplöst" in md
+
+
+def test_source_resolution_failure_never_breaks_the_report():
+    def boom(uri):
+        raise RuntimeError("x")
+    assert c._extract_sources(grounded((REDIR, "a")), resolver=boom) == ""

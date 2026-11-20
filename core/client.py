@@ -5,9 +5,11 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 from github import Github
 from google import genai
 from google.genai.errors import APIError
@@ -416,21 +418,73 @@ def format_audit_block(
     return "\n".join(lines)
 
 
-def _extract_sources(response) -> str:
+GROUNDING_REDIRECT_HOST = "vertexaisearch.cloud.google.com"
+MAX_SOURCE_RESOLVE = 60          # högst så många omdirigeringar löses upp per rapport
+SOURCE_RESOLVE_TIMEOUT_S = 5.0
+
+
+def _is_grounding_redirect(uri: str) -> bool:
+    p = urlparse(uri)
+    return p.hostname == GROUNDING_REDIRECT_HOST and p.path.startswith("/grounding-api-redirect/")
+
+
+def resolve_source_url(uri: str, http=httpx) -> Optional[str]:
+    """Verklig adress bakom en grounding-omdirigering (tidsbegränsad länk från Vertex/Gemini),
+    eller None om den inte går att lösa upp. Följer bara ett steg och hämtar aldrig målsidan."""
+    if not _is_grounding_redirect(uri):
+        return uri
+    for method in ("HEAD", "GET"):
+        try:
+            r = http.request(method, uri, follow_redirects=False, timeout=SOURCE_RESOLVE_TIMEOUT_S)
+        except Exception:
+            return None
+        loc = r.headers.get("location", "") if 300 <= r.status_code < 400 else ""
+        if loc:
+            target = urlparse(loc)
+            return loc if target.scheme in ("http", "https") and target.hostname else None
+        if r.status_code != 405:      # HEAD inte tillåtet: prova GET, annars ge upp
+            return None
+    return None
+
+
+def _link_text(url: str, limit: int = 90) -> str:
+    p = urlparse(url)
+    text = (p.hostname or "") + (p.path if p.path not in ("", "/") else "")
+    text = text.replace("[", "(").replace("]", ")")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _extract_sources(response, resolver=resolve_source_url) -> str:
     try:
         metadata = getattr(response.candidates[0], "grounding_metadata", None)
         if not metadata:
             return ""
-        links = []
+        chunks = []
         for chunk in getattr(metadata, "grounding_chunks", None) or []:
             web = getattr(chunk, "web", None)
-            if web and getattr(web, "uri", None) and getattr(web, "title", None):
-                links.append(f"- [{web.title}]({web.uri})")
-        if links:
-            return "\n\n### 🌐 Referenser & Källor (Google Search)\n" + "\n".join(sorted(set(links)))
+            if web and getattr(web, "uri", None):
+                chunks.append((getattr(web, "title", None) or "", web.uri))
+        if not chunks:
+            return ""
+        uris = list(dict.fromkeys(u for _, u in chunks))[:MAX_SOURCE_RESOLVE]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            resolved = dict(zip(uris, pool.map(resolver, uris)))
+        links, unresolved = {}, 0
+        for title, uri in chunks:
+            if uri not in resolved:
+                continue
+            real = resolved[uri]
+            if real:
+                links.setdefault(real, f"- [{_link_text(real)}]({real})")
+            else:
+                unresolved += 1
+                links.setdefault(uri, f"- [{title or 'källa'}]({uri}) *(omdirigering, ej upplöst; länken är tidsbegränsad)*")
+        out = "\n\n### 🌐 Referenser & Källor (Google Search)\n" + "\n".join(sorted(links.values()))
+        if unresolved:
+            log(f"källor: {unresolved} av {len(chunks)} omdirigeringar kunde inte lösas upp")
+        return out
     except Exception:
-        pass
-    return ""
+        return ""
 
 
 NO_GROUNDING_NOTE = (
