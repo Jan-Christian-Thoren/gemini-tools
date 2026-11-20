@@ -100,19 +100,21 @@ def repo_spend_this_month(repo) -> float:
     return tiers.spent_this_month(bodies)
 
 
-def apply_repo_budget(repo, cfg: dict, choice: "tiers.TierChoice") -> "tiers.TierChoice":
-    applies = (cfg.get("budget") or {}).get("applies_to") or []
-    if choice.tier not in applies:
-        return choice
+def repo_budget_note(repo, cfg: dict) -> str:
+    """Larm (aldrig spärr) när repots uppskattade månadskostnad nått gränsen. Tom sträng annars,
+    eller om kontrollen misslyckas. Över gränsen skrivs också en varning i Actions-loggen."""
     try:
         spent = repo_spend_this_month(repo)
     except Exception as err:  # budgetkollen får aldrig stoppa en körning
-        print(f"Budgetkontroll misslyckades ({type(err).__name__}); kör vald nivå")
-        return choice
-    new = tiers.apply_budget(cfg, choice, spent)
-    print(f"Månadens uppskattade kostnad i repot: {spent:.2f} kr"
-          + (f"; {new.source}" if new is not choice else ""))
-    return new
+        print(f"Budgetkontroll misslyckades ({type(err).__name__})")
+        return ""
+    note = tiers.budget_note(cfg, spent)
+    print(f"Månadens uppskattade kostnad i repot: {spent:.2f} kr")
+    if note:
+        limit = cfg["budget"]["monthly_sek_per_repo"]
+        print(f"::warning title=Gemini månadsbudget::Uppskattat {spent:.2f} kr denna månad, "
+              f"över larmgränsen {limit} kr (bara notis)", flush=True)
+    return note
 
 
 def load_system_role(default_role: str) -> tuple[str, str]:

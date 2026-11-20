@@ -212,17 +212,15 @@ def spent_this_month(bot_comment_bodies: list[str]) -> float:
     return total
 
 
-def apply_budget(cfg: dict, choice: TierChoice, spent_sek: float) -> TierChoice:
-    """Över månadsbudgeten körs nivåerna i budget.applies_to som snabb i stället. Sänker bara."""
-    b = cfg.get("budget") or {}
-    limit = b.get("monthly_sek_per_repo")
-    if choice.tier is None or limit is None or choice.tier not in (b.get("applies_to") or []):
-        return choice
-    if spent_sek < float(limit):
-        return choice
-    note = (f"{choice.source}, nedgraderad från {choice.tier}: månadsbudget "
-            f"{spent_sek:.2f} av {float(limit):.0f} kr använd")
-    return TierChoice(b.get("fallback_tier", "snabb"), note, choice.extra_prompt)
+def budget_note(cfg: dict, spent_sek: float) -> str:
+    """Varningsrad när repots uppskattade månadskostnad nått larmgränsen, annars tom sträng.
+    Bara notis: nivån ändras aldrig (kostnadstaket sitter på Google Cloud-kontot)."""
+    limit = (cfg.get("budget") or {}).get("monthly_sek_per_repo")
+    if limit is None or spent_sek < float(limit):
+        return ""
+    return (f"> ⚠️ **Månadsbudget:** uppskattat {spent_sek:.2f} kr i repot denna månad, över larmgränsen "
+            f"{float(limit):.0f} kr. Bara en notis: körningen gjordes med vald nivå. Kostnadstaket sitter "
+            f"på Google Cloud-kontot.")
 
 
 @dataclass(frozen=True)

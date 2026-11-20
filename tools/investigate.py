@@ -6,7 +6,7 @@ from pathlib import Path
 # Lägg till repots rot så att core/ kan importeras oavsett var skriptet körs ifrån
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core import tiers
-from core.client import apply_repo_budget, get_github_context, load_system_role, run_resilient_generation
+from core.client import repo_budget_note, get_github_context, load_system_role, run_resilient_generation
 
 DEFAULT_ROLE = (
     "Du är en teknisk utredare och senior mjukvaruarkitekt. "
@@ -34,8 +34,6 @@ def main():
     has_previous = any(REPORT_HEADER in (c.body or "") for c in comments)
     recent_djup = tiers.djup_recently_used([(c.body, c.created_at) for c in comments], cfg)
     run, note = tiers.should_run(event_name, event, choice, has_previous, recent_djup)
-    if run:
-        choice = apply_repo_budget(repo, cfg, choice)
     if not run:
         if note:
             issue.create_comment(f"{STATUS_SKIPPED_HEADER}\n\n{note}. Ingen modell anropades.")
@@ -87,6 +85,7 @@ def main():
 Vänligen leverera en utredningsrapport formaterad i ren Markdown.
 """
 
+    budget_md = repo_budget_note(repo, cfg)
     role_text, role_source = load_system_role(DEFAULT_ROLE)
     print(f"Rollkälla: {role_source}, nivå: {choice.tier} ({choice.source})")
     result = run_resilient_generation(
@@ -98,12 +97,14 @@ Vänligen leverera en utredningsrapport formaterad i ren Markdown.
     )
     skipped_note = f"\n*Filer över storleksgränsen bifogades inte: {', '.join(skipped)}.*" if skipped else ""
 
+    budget_block = f"\n\n{budget_md}" if budget_md else ""
+
     if not result.success:
         issue.create_comment(f"""{STATUS_FAILURE_HEADER}
 
 Utredningen kunde inte genomföras med godkänd analysmodell. Inget tekniskt resultat har genererats.
 
-{result.audit_md}{skipped_note}
+{result.audit_md}{skipped_note}{budget_block}
 """)
         print("Körning avbruten; statusrapport postad.")
         sys.exit(1)
@@ -115,7 +116,7 @@ Utredningen kunde inte genomföras med godkänd analysmodell. Inget tekniskt res
 {result.sources_md}
 
 ---
-{result.audit_md}{skipped_note}
+{result.audit_md}{skipped_note}{budget_block}
 *Automatiserad rapport genererad via Gemini API.{attached_summary}*"""
 
     issue.create_comment(final_comment)

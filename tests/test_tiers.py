@@ -160,21 +160,16 @@ def test_spent_sums_footer_costs():
     assert tiers.spent_this_month([footer("1.29"), footer("0.06"), "inget", None]) == pytest.approx(1.35)
 
 
-def test_over_budget_downgrades_standard_and_djup_only():
+def test_budget_is_only_a_notice_over_the_limit():
     limit = CFG["budget"]["monthly_sek_per_repo"]
-    for t in ("standard", "djup"):
-        ch = tiers.apply_budget(CFG, tiers.TierChoice(t, "label", "fråga"), limit + 0.01)
-        assert ch.tier == "snabb" and "nedgraderad från " + t in ch.source and ch.extra_prompt == "fråga"
-    keep = tiers.TierChoice("snabb", "default")
-    assert tiers.apply_budget(CFG, keep, limit * 10) is keep
-    under = tiers.TierChoice("djup", "kommando")
-    assert tiers.apply_budget(CFG, under, limit - 1) is under
+    assert tiers.budget_note(CFG, limit - 0.01) == ""
+    note = tiers.budget_note(CFG, limit + 0.49)
+    assert "Månadsbudget" in note and f"{limit + 0.49:.2f} kr" in note and "Bara en notis" in note
 
 
-def test_downgraded_run_does_not_count_as_djup_for_the_rate_limit():
-    now = datetime(2026, 11, 1, 12, tzinfo=timezone.utc)
-    body = "- **Nivå:** `snabb (label, nedgraderad från djup: månadsbudget 21.00 av 20 kr använd)`"
-    assert not tiers.djup_recently_used([(body, now)], CFG, now)
+def test_no_downgrade_settings_left_in_the_config():
+    assert set(CFG["budget"]) == {"monthly_sek_per_repo"}
+    assert not hasattr(tiers, "apply_budget")
 
 
 def test_month_start():

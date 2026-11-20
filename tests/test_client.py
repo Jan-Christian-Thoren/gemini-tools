@@ -405,11 +405,10 @@ def test_budget_check_failure_never_blocks(monkeypatch):
         def get_issues_comments(self, since):
             raise RuntimeError("nät")
 
-    ch = tiers.TierChoice("djup", "label")
-    assert c.apply_repo_budget(Repo(), tiers.load_config(), ch) is ch
+    assert c.repo_budget_note(Repo(), tiers.load_config()) == ""
 
 
-def test_budget_counts_only_bot_comments_this_month(monkeypatch):
+def test_budget_counts_only_bot_comments_this_month(monkeypatch, capsys):
     from datetime import timedelta
     from core import tiers
     start = tiers.month_start()
@@ -423,8 +422,9 @@ def test_budget_counts_only_bot_comments_this_month(monkeypatch):
             return comments
 
     assert c.repo_spend_this_month(Repo()) == 30.0
-    ch = c.apply_repo_budget(Repo(), tiers.load_config(), tiers.TierChoice("standard", "label"))
-    assert ch.tier == "snabb"
+    note = c.repo_budget_note(Repo(), tiers.load_config())
+    assert "30.00 kr" in note and "Bara en notis" in note
+    assert "::warning title=Gemini månadsbudget::" in capsys.readouterr().out
 
 
 

@@ -37,7 +37,7 @@ Skapa aldrig issuet med etiketterna direkt (`gh issue create --label utredning,a
 
 **Flera etiketter på en gång** ger ändå bara en körning. Vid etikett- och öppna-händelser väntar körningen `settle_s` (20 s) innan modellen anropas. Kommer en till händelse under tiden avbryts den första körningen (workflowens concurrency), och den sista läser issuet eller PR:en på nytt: aktuell text och aktuella etiketter. Ordningen ovan gäller ändå, så att texten är klar när körningen startar.
 
-**Månadsbudget per repo:** botens sidfötter sedan den 1:a summeras. Över `budget.monthly_sek_per_repo` körs `standard` och `djup` som `snabb`, och det står i sidfoten (`Nivå: snabb (…, nedgraderad från djup: månadsbudget …)`). Snabb påverkas inte. Gränsen räknas på uppskattningarna, inte på fakturan.
+**Månadsbudget per repo (bara larm):** botens sidfötter sedan den 1:a summeras. Över `budget.monthly_sek_per_repo` körs vald nivå ändå, men rapporten får en varningsrad (`⚠️ Månadsbudget: …`) och Actions-loggen en varning. Gränsen räknas på uppskattningarna, inte på fakturan. Det verkliga kostnadstaket (spend cap) sätts på Google Cloud-kontot.
 
 **Källor:** utan webbsökning (snabb och standard) instrueras modellen att inte hänvisa till källor som inte finns i underlaget. Riktiga länkar finns bara när grounding är på, under "Referenser & Källor".
 

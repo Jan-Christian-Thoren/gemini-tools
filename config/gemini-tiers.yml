@@ -17,13 +17,11 @@ djup_per_item_per_hour: 1        # högst ett djup-anrop per PR/issue och timme
 heartbeat_s: 60                  # livstecken i Actions-loggen medan ett anrop pågår
 settle_s: 20                     # väntan vid etikett-/öppna-händelser; samlar flera etiketter till en körning
 
-# Månadsbudget per repo, räknad på de uppskattade kostnaderna i botens sidfötter sedan den 1:a.
-# Över gränsen körs standard och djup som snabb (det står i sidfoten). Snabb påverkas inte.
-# PLATSHÅLLARE: sätt värdet när pristabellen stämts av mot fakturan.
+# Larmgräns per repo och månad, räknad på de uppskattade kostnaderna i botens sidfötter sedan
+# den 1:a. Bara notis: över gränsen körs vald nivå ändå, och rapporten och Actions-loggen får en
+# varning. Det verkliga kostnadstaket (spend cap) sätts på Google Cloud-kontot, inte här.
 budget:
   monthly_sek_per_repo: 20
-  applies_to: [standard, djup]
-  fallback_tier: snabb
 
 # Tidsgränser per nivå: request_timeout_s per modellanrop, run_budget_s för hela körningen
 # (alla försök och reservmodeller). Jobbets timeout-minutes i workflowen ska vara större än
