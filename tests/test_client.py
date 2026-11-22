@@ -546,8 +546,10 @@ def test_merge_stream_joins_text_and_keeps_last_metadata():
     assert c.validate_response(r)[0] and c.extract_usage(r)["thinking"] == 7
 
 
-def test_merge_stream_without_content_is_rejected():
-    assert not c.validate_response(c.merge_stream([]))[0]
+def test_empty_stream_is_an_interruption_not_an_empty_answer():
+    with pytest.raises(c.StreamIncomplete):
+        c.merge_stream([])
+    assert c.classify_error(c.StreamIncomplete("x"))[0] is True
 
 
 def test_all_levels_are_streamed_with_thought_summaries(monkeypatch):
@@ -690,3 +692,56 @@ def test_source_resolution_failure_never_breaks_the_report():
     def boom(uri):
         raise RuntimeError("x")
     assert c._extract_sources(grounded((REDIR, "a")), resolver=boom) == ""
+
+
+
+# --- strömmar som tar slut utan slutsignal, blockering och startfel -------------------------------
+
+def thought_chunk():
+    part = SimpleNamespace(thought=True, text="tänker")
+    cand = SimpleNamespace(finish_reason=None, grounding_metadata=None, content=SimpleNamespace(parts=[part]))
+    return SimpleNamespace(text=None, candidates=[cand], usage_metadata=None, prompt_feedback=None)
+
+
+def test_stream_of_only_thoughts_without_finish_is_an_interruption_with_counts():
+    with pytest.raises(c.StreamIncomplete) as e:
+        c.merge_stream([thought_chunk(), thought_chunk(), thought_chunk()])
+    assert "3 delsvar, varav 3 resonemang, 0 med text" in str(e.value)
+    ok, reason = c.classify_error(e.value)
+    assert ok and reason.startswith("strömmen slutade utan slutsignal")
+
+
+def test_partial_text_without_finish_is_also_an_interruption():
+    with pytest.raises(c.StreamIncomplete):
+        c.merge_stream([chunk("Del 1, "), chunk("del 2")])
+
+
+def test_blocked_prompt_is_not_retried():
+    blocked = SimpleNamespace(text=None, candidates=[], usage_metadata=None,
+                              prompt_feedback=SimpleNamespace(block_reason="BlockedReason.SAFETY"))
+    with pytest.raises(c.StreamBlocked) as e:
+        c.merge_stream([blocked])
+    ok, reason = c.classify_error(e.value)
+    assert not ok and "blockerad" in reason
+
+
+def test_interrupted_argon_stream_goes_to_the_reserve_with_a_clear_reason(monkeypatch):
+    fake = install_script(monkeypatch, {"gemini-4-argon": [c.StreamIncomplete("12 delsvar, varav 12 resonemang, 0 med text")],
+                                        "gemini-3.1-pro-preview": [ok_response()]},
+                          durations={"gemini-4-argon": 268})
+    r = c.run_resilient_generation("p", "sys", profile_name="djup")
+    assert r.success and fake.models.calls == ["gemini-4-argon", "gemini-3.1-pro-preview"]
+    assert "strömmen slutade utan slutsignal (12 delsvar, varav 12 resonemang, 0 med text) efter 268 s" in r.audit_md
+
+
+def test_start_failure_is_logged(monkeypatch, capsys):
+    def boom(**kw):
+        raise c.RunConfigError("varken GCP_SA_KEY eller GEMINI_API_KEY finns")
+    monkeypatch.setattr(c, "get_gemini_client", boom)
+    r = c.run_resilient_generation("p", "sys", profile_name="snabb")
+    assert not r.success
+    assert "fel vid start, ingen modell anropad: varken GCP_SA_KEY" in capsys.readouterr().out
+
+
+def test_djup_output_limit_is_32000():
+    assert c.PROFILES["djup"].max_output_tokens == 32000

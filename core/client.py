@@ -330,6 +330,12 @@ def classify_error(err: Exception) -> tuple[bool, str]:
     if isinstance(err, RunConfigError):
         return False, str(err)
 
+    if isinstance(err, StreamBlocked):
+        return False, f"frågan blockerad av modellen ({str(err)[:60]})"
+
+    if isinstance(err, StreamIncomplete):
+        return True, f"strömmen slutade utan slutsignal ({str(err)[:80]})"
+
     if isinstance(err, APIError):
         code = getattr(err, "code", None)
         label = SANITIZED_ERROR_LABELS.get(code, f"API-fel ({code or 'okänd kod'})")
@@ -498,23 +504,50 @@ def effective_system_instruction(system_instruction: str, grounding: bool) -> st
     return system_instruction if grounding else system_instruction + NO_GROUNDING_NOTE
 
 
+class StreamIncomplete(httpx.RemoteProtocolError):
+    """Strömmen stängdes utan slutsignal (finish_reason): ett avbrott, inte ett tomt svar."""
+
+
+class StreamBlocked(Exception):
+    """Modellen blockerade frågan (prompt_feedback.block_reason)."""
+
+
+def _thought_parts(cand) -> int:
+    parts = getattr(getattr(cand, "content", None), "parts", None) or []
+    return sum(1 for p in parts if getattr(p, "thought", False) is True)
+
+
 def merge_stream(chunks) -> SimpleNamespace:
     """Slår ihop strömmade delsvar till ett svar med samma fält som ett vanligt anrop:
-    text (utan resonemangsdelar), sista finish_reason, grounding_metadata och usage_metadata."""
-    texts, finish, grounding, usage = [], None, None, None
+    text (utan resonemangsdelar), sista finish_reason, grounding_metadata och usage_metadata.
+    Kastar StreamBlocked om modellen blockerade frågan, och StreamIncomplete om strömmen tog
+    slut utan slutsignal (då har förbindelsen brutits, även om inget fel signalerades)."""
+    texts, finish, grounding, usage, blocked = [], None, None, None, None
+    n_chunks = n_thoughts = 0
     for ch in chunks:
+        n_chunks += 1
         try:
             t = ch.text
         except Exception:
             t = None
         if t:
             texts.append(t)
+        feedback = getattr(ch, "prompt_feedback", None)
+        if feedback is not None and getattr(feedback, "block_reason", None):
+            blocked = str(feedback.block_reason)
         cand = (getattr(ch, "candidates", None) or [None])[0]
         if cand is not None:
             finish = getattr(cand, "finish_reason", None) or finish
             grounding = getattr(cand, "grounding_metadata", None) or grounding
+            n_thoughts += _thought_parts(cand)
         usage = getattr(ch, "usage_metadata", None) or usage
-    candidates = [SimpleNamespace(finish_reason=finish, grounding_metadata=grounding)] if finish or texts else []
+    stats = f"{n_chunks} delsvar, varav {n_thoughts} resonemang, {len(texts)} med text"
+    log(f"ström: {stats}, slutsignal {finish or 'saknas'}")
+    if blocked and not texts:
+        raise StreamBlocked(blocked)
+    if finish is None:
+        raise StreamIncomplete(stats)
+    candidates = [SimpleNamespace(finish_reason=finish, grounding_metadata=grounding)]
     return SimpleNamespace(text="".join(texts), candidates=candidates, usage_metadata=usage)
 
 
@@ -601,6 +634,7 @@ def run_resilient_generation(
         candidate_models, requested_model = discover_candidate_models(client, profile_name=profile_name)
     except Exception as init_err:
         _, reason = classify_error(init_err)
+        log(f"fel vid start, ingen modell anropad: {reason} | API: {api_error_detail(init_err)}")
         return failure([reason], profile.thinking_level)
 
     fallback_reasons: list[str] = []

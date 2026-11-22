@@ -10,7 +10,7 @@ Alla anrop körs på en av tre nivåer. Modeller, resonemang, utdatagränser, ti
 | --- | --- | --- | --- | --- |
 | `snabb` | standard: PR-sammanfattning, lint-förklaring, statusrapport | Flash | låg (Flash stöder inte minimal) | ~2 000 tokens |
 | `standard` | vanlig kodgranskning | Pro | låg | ~6 000 tokens |
-| `djup` | arkitektur, svår felsökning, säkerhet | Argon | hög | ~16 000 tokens |
+| `djup` | arkitektur, svår felsökning, säkerhet | Argon | hög | ~32 000 tokens |
 
 **Så väljs nivån** (högst prioritet först):
 
