@@ -312,6 +312,9 @@ def api_error_detail(err: Exception, limit: int = 200) -> str:
     """API:ts egen status och felmeddelande för loggen (aldrig för GitHub-kommentarer).
     Meddelandet kapas och rensas från sådant som kan likna nycklar eller tokens."""
     if not isinstance(err, APIError):
+        cause = err.__cause__ or err.__context__
+        if cause is not None and cause is not err:
+            return f"{type(err).__name__} <- {api_error_detail(cause, limit)}"[:limit]
         return type(err).__name__
     msg = " ".join(str(getattr(err, "message", "") or "").split())
     msg = re.sub(r"(AIza[0-9A-Za-z_\-]{10,}|ya29\.[0-9A-Za-z_\-\.]+|-----BEGIN[^-]*-----)", "[borttaget]", msg)

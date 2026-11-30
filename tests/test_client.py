@@ -745,3 +745,15 @@ def test_start_failure_is_logged(monkeypatch, capsys):
 
 def test_djup_output_limit_is_32000():
     assert c.PROFILES["djup"].max_output_tokens == 32000
+
+
+def test_error_detail_shows_the_underlying_api_error_without_the_key():
+    try:
+        try:
+            raise APIError(400, {"error": {"message": "API key not valid: AIzaSyFAKEFAKEFAKEFAKE12345", "status": "INVALID_ARGUMENT"}})
+        except APIError as inner:
+            raise c.RunConfigError("kunde inte verifiera modellutbud mot Gemini API") from inner
+    except c.RunConfigError as err:
+        detail = c.api_error_detail(err)
+    assert detail.startswith("RunConfigError <- 400 INVALID_ARGUMENT: API key not valid")
+    assert "AIza" not in detail and "[borttaget]" in detail
