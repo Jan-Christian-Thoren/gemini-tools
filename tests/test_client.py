@@ -757,3 +757,20 @@ def test_error_detail_shows_the_underlying_api_error_without_the_key():
         detail = c.api_error_detail(err)
     assert detail.startswith("RunConfigError <- 400 INVALID_ARGUMENT: API key not valid")
     assert "AIza" not in detail and "[borttaget]" in detail
+
+
+@pytest.mark.parametrize("raw", ["AIzaFAKEKEY123\n", "  AIzaFAKEKEY123  ", '"AIzaFAKEKEY123"', "AIzaFAKEKEY123\r\n"])
+def test_api_key_is_trimmed(monkeypatch, raw):
+    seen = {}
+    monkeypatch.setenv("GEMINI_API_KEY", raw)
+    monkeypatch.setattr(c.genai, "Client", lambda **kw: seen.update(kw) or "client")
+    c.get_gemini_client()
+    assert seen["api_key"] == "AIzaFAKEKEY123"
+
+
+@pytest.mark.parametrize("raw", ["AIza FAKE", "AIza\nFAKE", "AIzaFÅKE"])
+def test_api_key_with_inner_junk_gives_a_clear_error_without_the_key(monkeypatch, raw):
+    monkeypatch.setenv("GEMINI_API_KEY", raw)
+    with pytest.raises(c.RunConfigError) as e:
+        c.get_gemini_client()
+    assert "otillåtna tecken" in str(e.value) and "FAKE" not in str(e.value) and "FÅKE" not in str(e.value)

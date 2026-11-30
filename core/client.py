@@ -189,9 +189,14 @@ def get_gemini_client(timeout_s: Optional[int] = None) -> genai.Client:
         return genai.Client(vertexai=True, project=project, location=_vertex_location(),
                             credentials=credentials, **_http_options(timeout_s))
 
-    key = os.environ.get("GEMINI_API_KEY")
+    # Inklistrade nycklar får ofta ett radbyte eller blanksteg i slutet; det ger ett ogiltigt
+    # HTTP-huvud (LocalProtocolError) innan något skickas. Tas bort här.
+    key = (os.environ.get("GEMINI_API_KEY") or "").strip().strip('"').strip("'")
     if not key:
         raise RunConfigError("varken GCP_SA_KEY eller GEMINI_API_KEY finns")
+    if not key.isascii() or not key.isprintable() or any(ch.isspace() for ch in key):
+        raise RunConfigError("GEMINI_API_KEY innehåller blanksteg, radbyten eller andra otillåtna tecken; "
+                             "lägg in secreten på nytt (bara nyckeln, på en rad)")
     return genai.Client(api_key=key, **_http_options(timeout_s))
 
 
