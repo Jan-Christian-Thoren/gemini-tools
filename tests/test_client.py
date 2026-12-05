@@ -509,7 +509,8 @@ def test_worst_case_argon_leaves_budget_for_the_reserve(monkeypatch):
     djup = c.PROFILES["djup"]
     policy = c.tiers.model_policy(c.tiers.load_config(), "gemini-4-argon", djup.request_timeout_s)
     # ett långt försök (> slow_attempt_s) går direkt till reserven, som då får hela sin gräns
-    assert policy.max_call_s + 5 + djup.request_timeout_s <= djup.run_budget_s
+    reserve = c.tiers.model_policy(c.tiers.load_config(), "gemini-3.1-pro-preview", djup.request_timeout_s)
+    assert policy.max_call_s + 5 + reserve.max_call_s <= djup.run_budget_s
 
 
 def test_other_models_keep_three_attempts(monkeypatch):
@@ -618,7 +619,7 @@ def test_stream_longer_than_its_cap_is_a_timeout(monkeypatch):
 
 
 def test_no_retry_on_argon_when_it_would_starve_the_reserve(monkeypatch):
-    # utan 120 s-regeln: 200 s in ryms inte ett nytt argon-försök (600 s) plus reservens 600 s i 1380 s
+    # utan 120 s-regeln: 400 s in ryms inte ett nytt argon-försök (1200 s) plus reservens 600 s i 2100 s
     from core import tiers
     cfg = tiers.load_config()
     cfg["model_params"]["gemini-4-argon"]["slow_attempt_s"] = 1000
@@ -626,7 +627,7 @@ def test_no_retry_on_argon_when_it_would_starve_the_reserve(monkeypatch):
     fake = install_script(monkeypatch, {
         "gemini-4-argon": [httpx.ConnectError("x"), ok_response()],
         "gemini-3.1-pro-preview": [ok_response()],
-    }, durations={"gemini-4-argon": 200})
+    }, durations={"gemini-4-argon": 400})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
     assert r.success and fake.models.calls == ["gemini-4-argon", "gemini-3.1-pro-preview"]
     assert "inget omförsök" in r.audit_md
@@ -743,8 +744,8 @@ def test_start_failure_is_logged(monkeypatch, capsys):
     assert "fel vid start, ingen modell anropad: varken GCP_SA_KEY" in capsys.readouterr().out
 
 
-def test_djup_output_limit_is_32000():
-    assert c.PROFILES["djup"].max_output_tokens == 32000
+def test_djup_output_limit_is_65536():
+    assert c.PROFILES["djup"].max_output_tokens == 65536
 
 
 def test_error_detail_shows_the_underlying_api_error_without_the_key():

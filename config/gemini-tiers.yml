@@ -51,11 +51,11 @@ tiers:
     description: arkitektur, svår felsökning, säkerhet, utredningar
     models: [gemini-4-argon, gemini-3.1-pro-preview]
     thinking_level: high
-    max_output_tokens: 32000
+    max_output_tokens: 65536       # resonemanget räknas in; 32 000 räckte inte (Lärarkalendern #34, 2026-12-05)
     grounding: true
-    request_timeout_s: 660
-    run_budget_s: 1380
-    job_timeout_minutes: 28
+    request_timeout_s: 1200        # också serverns deadline (504 DEADLINE_EXCEEDED vid 660 s)
+    run_budget_s: 2100
+    job_timeout_minutes: 40
 
 # Vad varje modell stöder (verifierat med tools/smoke_test.py på Vertex AI global, 2026-11-01).
 # En nivås thinking_level som modellen inte stöder höjs till närmaste stödda nivå uppåt.
@@ -84,6 +84,7 @@ model_params:
     thinking_levels: [low, medium, high]
     max_attempts: 2
     retry_thinking_level: medium
+    stream_total_s: 1200           # lyckade djup-svar tog 290–511 s; 600 s kapade tre av tolv
   gemini-2.5-pro:         {thinking_levels: [], thinking_budget: true}
 
 # Gamla profilnamn (GEMINI_PROFILE) pekar på en nivå.
