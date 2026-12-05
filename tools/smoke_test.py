@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 from core import tiers
-from core.client import (active_platform, api_error_detail, build_generation_config, error_code, generate,
-                         get_gemini_client, log)
+from core.client import (ALL_APPROVED_MODELS, active_platform, api_error_detail, build_generation_config,
+                         error_code, fetch_available_models, generate, get_gemini_client, log)
 
 PROMPT = "Svara bara med ordet OK."
 
@@ -33,6 +33,13 @@ def call(client, model, stream=False, **kw):
 def main() -> int:
     cfg = tiers.load_config()
     log(f"röktest, plattform {active_platform()}")
+    try:
+        offered = sorted(m for m in fetch_available_models(get_gemini_client()) if m.startswith("gemini"))
+        new = [m for m in offered if m not in ALL_APPROVED_MODELS]
+        log(f"Gemini-modeller hos plattformen: {', '.join(offered) or 'inga'}")
+        log(f"ej godkända i gemini-tools (används aldrig): {', '.join(new) or 'inga'}")
+    except Exception as err:
+        log(f"kunde inte lista modeller: {api_error_detail(err)}")
     failures = 0
     for name in tiers.TIER_NAMES:
         t = tiers.get_tier(cfg, name)
