@@ -15,8 +15,48 @@ DEFAULT_ROLE = (
 )
 
 REPORT_HEADER = "## 📋 Gemini Utredningsrapport"
+SPLIT_HEADER = "### ✂️ Förslag: dela upp utredningen"
+
+# Orsaker där en mindre fråga hjälper: tid, avbrott och serverfel. Behörighet och konfiguration gör det inte.
+TIME_MARKERS = ("tidsbudget", "timeout", "nätverksfel", "utan slutsignal", "504", "500", "serverfel")
+
+SPLIT_ROLE = (
+    "Du hjälper till att planera utredningar. Ett utredningsuppdrag kunde inte slutföras i en körning "
+    "(för stort eller för tidskrävande). Föreslå hur det kan delas upp i 2–6 deluppdrag som vart och ett "
+    "kan utredas för sig. Svara på svenska i Markdown och utför inte själva utredningen. För varje deluppdrag: "
+    "en rubrik med förslag på issuetitel, vilka av uppdragets frågor eller delar det täcker, en kort "
+    "avgränsning, och vilka andra deluppdrag det bygger på. Avsluta med en rekommenderad ordning. "
+    "Varje deluppdrag ska vara så avgränsat att det rimligen kan besvaras i ett svar."
+)
 STATUS_FAILURE_HEADER = "## ⚠️ Gemini Utredning – Körning avbruten"
 STATUS_SKIPPED_HEADER = "## ⏸️ Gemini Utredning – ingen körning"
+
+def needs_split(result, tier: str) -> str:
+    """Orsak att föreslå uppdelning (tom sträng = ingen). Bara för djup: kapat svar, eller misslyckande av
+    tidsskäl efter alla försök."""
+    if tier != "djup":
+        return ""
+    if result.success and result.truncated:
+        return "svaret kapades vid nivåns utdatagräns"
+    if not result.success:
+        hits = [r for r in (result.reasons or ()) if any(m in r for m in TIME_MARKERS)]
+        if hits:
+            return "utredningen kunde inte slutföras i tid (" + "; ".join(hits)[:300] + ")"
+    return ""
+
+
+def split_proposal(prompt: str, reason: str) -> str:
+    """Förslag på uppdelning i deluppdrag, med ett kortare anrop på standard-nivån (utan webbsökning).
+    Tom sträng om förslaget inte gick att ta fram."""
+    print(f"Tar fram förslag på uppdelning: {reason}")
+    r = run_resilient_generation(prompt=prompt, system_instruction=SPLIT_ROLE, role_source="uppdelning",
+                                 profile_name="standard", tier_source="förslag på uppdelning")
+    if not r.success or not r.text.strip():
+        return ""
+    return (f"\n\n---\n{SPLIT_HEADER}\n\n*Orsak: {reason}. Förslaget bygger bara på uppdragstexten; "
+            f"skapa deluppdragen som egna issues och sätt `utredning` på var och en.*\n\n{r.text.strip()}\n\n"
+            f"<details><summary>Modellinformation för förslaget</summary>\n\n{r.audit_md}\n</details>")
+
 
 def build_prompt(issue, issue_number: int, cfg: dict, extra: str = "") -> tuple[str, list, list]:
     """Utredningens fråga: titel, beskrivning och repofiler som nämns med sökväg i beskrivningen,
@@ -105,12 +145,15 @@ def main():
 
     budget_block = f"\n\n{budget_md}" if budget_md else ""
 
+    reason = needs_split(result, choice.tier)
+    split_md = split_proposal(prompt, reason) if reason else ""
+
     if not result.success:
         issue.create_comment(f"""{STATUS_FAILURE_HEADER}
 
 Utredningen kunde inte genomföras med godkänd analysmodell. Inget tekniskt resultat har genererats.
 
-{result.audit_md}{skipped_note}{budget_block}
+{result.audit_md}{skipped_note}{budget_block}{split_md}
 """)
         print("Körning avbruten; statusrapport postad.")
         sys.exit(1)
@@ -123,7 +166,7 @@ Utredningen kunde inte genomföras med godkänd analysmodell. Inget tekniskt res
 
 ---
 {result.audit_md}{skipped_note}{budget_block}
-*Automatiserad rapport genererad via Gemini API.{attached_summary}*"""
+*Automatiserad rapport genererad via Gemini API.{attached_summary}*{split_md}"""
 
     issue.create_comment(final_comment)
     print(f"Rapport postad med {result.chosen_model}.")

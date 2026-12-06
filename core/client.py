@@ -86,6 +86,7 @@ class GenerationResult:
     requested_model: str
     usage: Optional[dict] = None          # {"input", "output", "thinking"} från usage_metadata
     truncated: bool = False
+    reasons: tuple = ()                   # sanerade felorsaker när success är False
 
 
 def get_github_context():
@@ -635,6 +636,7 @@ def run_resilient_generation(
             ),
             chosen_model=None,
             requested_model=requested_model,
+            reasons=tuple(reasons),
         )
 
     started = time.monotonic()
