@@ -464,7 +464,8 @@ def install_script(monkeypatch, script, durations=None):
 
 
 def expected_timeout_ms(tier, model):
-    return c.tiers.model_policy(c.tiers.load_config(), model, c.PROFILES[tier].request_timeout_s).request_timeout_s * 1000
+    pol = c.tiers.model_policy(c.tiers.load_config(), model, c.PROFILES[tier].request_timeout_s)
+    return min(pol.request_timeout_s, c.PROFILES[tier].request_timeout_s) * 1000
 
 
 def test_primary_gets_its_own_request_timeout(monkeypatch):
@@ -472,7 +473,8 @@ def test_primary_gets_its_own_request_timeout(monkeypatch):
     assert c.run_resilient_generation("p", "sys", profile_name="djup").success
     _, cfg = fake.models.configs[0]
     assert cfg.http_options.timeout == expected_timeout_ms("djup", D1)
-    assert expected_timeout_ms("djup", "gemini-4-carbon") == 600_000   # tystnadsgräns för carbon
+    assert expected_timeout_ms("djup", "gemini-4-carbon") == 1_200_000   # tystnadsgräns för carbon i djup
+    assert expected_timeout_ms("standard", "gemini-4-neon") == 360_000   # standards gräns begränsar neon
 
 
 def test_every_model_gets_its_timeout_in_milliseconds(monkeypatch):
@@ -483,45 +485,41 @@ def test_every_model_gets_its_timeout_in_milliseconds(monkeypatch):
     assert c.run_resilient_generation("p", "sys", profile_name="snabb").success
     assert [cfg.http_options.timeout for _, cfg in fake.models.configs + fake2.models.configs] == \
         [expected_timeout_ms("djup", D1), expected_timeout_ms("djup", D2), expected_timeout_ms("snabb", SN)]
-    assert expected_timeout_ms("djup", D2) == expected_timeout_ms("snabb", SN) == 300_000   # standardvärdet
+    assert expected_timeout_ms("snabb", SN) == 180_000   # snabbs gräns per anrop
 
 
-def test_argon_timeout_retried_once_with_lower_thinking_then_reserve(monkeypatch):
+def test_djup_primary_retried_three_times_with_lower_thinking_then_reserve(monkeypatch):
     fake = install_script(monkeypatch, {
-        D1: [httpx.ReadTimeout("x"), httpx.ReadTimeout("x")],
+        D1: [httpx.ReadTimeout("x")] * 3,
         D2: [ok_response()],
-    }, durations={D1: 50})
+    }, durations={D1: 900})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
     assert r.success and r.chosen_model == D2
-    assert fake.models.calls == [D1, D1, D2]
+    assert fake.models.calls == [D1, D1, D1, D2]
     levels = [str(cfg.thinking_config.thinking_level).lower() for m, cfg in fake.models.configs if m == D1]
-    assert "high" in levels[0] and "medium" in levels[1]
+    assert "high" in levels[0] and "medium" in levels[1] and "medium" in levels[2]
     assert "nätverkstimeout (ReadTimeout)" in r.audit_md
 
 
-def test_slow_argon_failure_goes_straight_to_reserve(monkeypatch):
-    fake = install_script(monkeypatch, {
-        D1: [httpx.RemoteProtocolError("x")],
-        D2: [ok_response()],
-    }, durations={D1: 270})
+def test_djup_retries_a_slow_failure_instead_of_falling_back(monkeypatch):
+    # djup får ta tid: ett långt avbrott på carbon ger ett nytt carbon-försök, inte reserven
+    fake = install_script(monkeypatch, {D1: [httpx.RemoteProtocolError("x"), ok_response()]},
+                          durations={D1: 1100})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == [D1, D2]
-    assert "RemoteProtocolError" in r.audit_md and "efter 270 s" in r.audit_md
+    assert r.success and r.chosen_model == D1 and fake.models.calls == [D1, D1]
 
 
-def test_worst_case_argon_leaves_budget_for_the_reserve(monkeypatch):
-    # två fulla timeouts på argon (2 x 300 s + väntan) ska lämna plats för reservens hela tidsgräns
-    install_script(monkeypatch, {
-        D1: [httpx.ReadTimeout("x"), httpx.ReadTimeout("x")],
-        D2: [ok_response()],
-    }, durations={D1: 179})
+def test_worst_case_djup_still_reaches_the_reserve(monkeypatch):
+    # tre fulla försök på carbon (tystnadsgränsen varje gång) lämnar ändå tid åt reserven
+    install_script(monkeypatch, {D1: [httpx.ReadTimeout("x")] * 3, D2: [ok_response()]},
+                   durations={D1: 1200})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
     assert r.success and r.chosen_model == D2
     djup = c.PROFILES["djup"]
-    policy = c.tiers.model_policy(c.tiers.load_config(), D1, djup.request_timeout_s)
-    # ett långt försök (> slow_attempt_s) går direkt till reserven, som då får hela sin gräns
-    reserve = c.tiers.model_policy(c.tiers.load_config(), D2, djup.request_timeout_s)
-    assert policy.max_call_s + 5 + reserve.max_call_s <= djup.run_budget_s
+    cfg = c.tiers.load_config()
+    p1 = c._call_cap_s(c.tiers.model_policy(cfg, D1, djup.request_timeout_s), djup)
+    p2 = c._call_cap_s(c.tiers.model_policy(cfg, D2, djup.request_timeout_s), djup)
+    assert 3 * p1 + 5 + 10 + p2 <= djup.run_budget_s
 
 
 def test_other_models_keep_three_attempts(monkeypatch):
@@ -593,22 +591,20 @@ def test_merge_stream_over_many_chunks_keeps_text_finish_and_sources():
     assert "[example.org/a](https://example.org/a)" in c._extract_sources(r)
 
 
-def test_timeout_after_more_than_120_s_goes_straight_to_the_next_model(monkeypatch):
-    fake = install_script(monkeypatch, {
-        D1: [httpx.ReadTimeout("x"), ok_response()],
-        D2: [ok_response()],
-    }, durations={D1: 121})
-    r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == [D1, D2]
+def test_snabb_timeout_after_more_than_120_s_goes_straight_to_the_next_model(monkeypatch):
+    nxt = c.PROFILES["snabb"].allowed_fallbacks[0]
+    fake = install_script(monkeypatch, {SN: [httpx.ReadTimeout("x"), ok_response()], nxt: [ok_response()]},
+                          durations={SN: 121})
+    r = c.run_resilient_generation("p", "sys", profile_name="snabb")
+    assert r.success and fake.models.calls == [SN, nxt]
     assert "nätverkstimeout (ReadTimeout) efter 121 s" in r.audit_md
 
 
 def test_error_inside_the_stream_is_handled_like_a_call_error(monkeypatch):
-    fake = install_script(monkeypatch, {D1: [httpx.RemoteProtocolError("x")],
-                                        D2: [ok_response()]},
+    fake = install_script(monkeypatch, {D1: [httpx.RemoteProtocolError("x"), ok_response()]},
                           durations={D1: 300})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and r.chosen_model == D2
+    assert r.success and r.chosen_model == D1 and fake.models.calls == [D1, D1]
 
 
 def test_stream_longer_than_its_cap_is_a_timeout(monkeypatch):
@@ -629,18 +625,13 @@ def test_stream_longer_than_its_cap_is_a_timeout(monkeypatch):
                    stream=True, max_total_s=600)
 
 
-def test_no_retry_on_argon_when_it_would_starve_the_reserve(monkeypatch):
-    # utan 120 s-regeln: 400 s in ryms inte ett nytt argon-försök (1200 s) plus reservens 600 s i 2100 s
-    from core import tiers
-    cfg = tiers.load_config()
-    cfg["model_params"][D1]["slow_attempt_s"] = 1000
-    monkeypatch.setattr(c.tiers, "load_config", lambda *a, **k: cfg)
-    fake = install_script(monkeypatch, {
-        D1: [httpx.ConnectError("x"), ok_response()],
-        D2: [ok_response()],
-    }, durations={D1: 400})
-    r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == [D1, D2]
+def test_no_retry_when_it_would_starve_the_reserve(monkeypatch):
+    # snabb: 100 s in ryms inte ett nytt försök (180 s) plus reservens 180 s i 420 s
+    nxt = c.PROFILES["snabb"].allowed_fallbacks[0]
+    fake = install_script(monkeypatch, {SN: [httpx.ConnectError("x"), ok_response()], nxt: [ok_response()]},
+                          durations={SN: 100})
+    r = c.run_resilient_generation("p", "sys", profile_name="snabb")
+    assert r.success and fake.models.calls == [SN, nxt]
     assert "inget omförsök" in r.audit_md
 
 
@@ -737,13 +728,14 @@ def test_blocked_prompt_is_not_retried():
     assert not ok and "blockerad" in reason
 
 
-def test_interrupted_argon_stream_goes_to_the_reserve_with_a_clear_reason(monkeypatch):
-    fake = install_script(monkeypatch, {D1: [c.StreamIncomplete("12 delsvar, varav 12 resonemang, 0 med text")],
-                                        D2: [ok_response()]},
-                          durations={D1: 268})
-    r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == [D1, D2]
-    assert "strömmen slutade utan slutsignal (12 delsvar, varav 12 resonemang, 0 med text) efter 268 s" in r.audit_md
+def test_interrupted_stream_goes_to_the_reserve_with_a_clear_reason(monkeypatch):
+    nxt = c.PROFILES["snabb"].allowed_fallbacks[0]
+    fake = install_script(monkeypatch, {SN: [c.StreamIncomplete("12 delsvar, varav 12 resonemang, 0 med text")],
+                                        nxt: [ok_response()]},
+                          durations={SN: 150})
+    r = c.run_resilient_generation("p", "sys", profile_name="snabb")
+    assert r.success and fake.models.calls == [SN, nxt]
+    assert "strömmen slutade utan slutsignal (12 delsvar, varav 12 resonemang, 0 med text) efter 150 s" in r.audit_md
 
 
 def test_start_failure_is_logged(monkeypatch, capsys):

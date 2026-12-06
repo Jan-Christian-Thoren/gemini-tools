@@ -60,8 +60,8 @@ tiers:
     max_output_tokens: 65536       # resonemanget räknas in; 32 000 räckte inte (Lärarkalendern #34, 2026-12-05)
     grounding: true
     request_timeout_s: 1200        # också serverns deadline (504 DEADLINE_EXCEEDED vid 660 s)
-    run_budget_s: 2500             # carbon 1 200 s + neon 1 200 s + marginal
-    job_timeout_minutes: 50
+    run_budget_s: 18000            # 5 h: bakgrundsutredning, ingen brådska (beslut Jan 2026-12-06)
+    job_timeout_minutes: 355       # GitHub Actions avbryter efter 360 min
 
 # Vad varje modell stöder (verifierat med tools/smoke_test.py på Vertex AI global, 2026-11-01).
 # En nivås thinking_level som modellen inte stöder höjs till närmaste stödda nivå uppåt.
@@ -92,18 +92,25 @@ model_params:
     retry_thinking_level: medium
     stream_total_s: 1200           # lyckade djup-svar tog 290–511 s; 600 s kapade tre av tolv
   # Provade 2026-12-06 med djup-inställningar (high, grounding, 65 536, strömmat): alla svarade.
-  gemini-4-carbon:                # djup: förstahandsmodell sedan 2026-12-06, tung som argon
+  # Carbon och Neon: djup-utredningar körs i bakgrunden och får ta tid (beslut Jan 2026-12-06).
+  # Inget eget tak för ett helt svar (Vertex avslutar ett segment efter cirka 20 min), tystnadsgräns
+  # 1 200 s, tre försök och ingen direkt övergång till reserven efter långa fel. Nivåns
+  # request_timeout_s begränsar fortfarande varje anrop, så i standard gäller standards gränser.
+  gemini-4-carbon:                 # djup: förstahandsmodell sedan 2026-12-06
     thinking_levels: [low, medium, high]
-    max_attempts: 2
+    max_attempts: 3
     retry_thinking_level: medium
-    stream_total_s: 1200           # 711 s på Lärarkalendern #41
-    request_timeout_s: 600         # tystnadsgräns: carbon var tyst > 300 s i 4 av 7 körningar 2026-12-06
+    slow_attempt_s: 0              # försök igen i stället för att gå till reserven
+    stream_total_s: 0              # inget eget tak
+    request_timeout_s: 1200        # tystnadsgräns; var tyst > 300 s i 4 av 7 körningar 2026-12-06
   gemini-4-hydrogen:      {thinking_levels: [low, medium, high]}
-  gemini-4-neon:                  # djup-reserv: tung som Carbon; 461 s på Lärarkalendern #41
+  gemini-4-neon:                   # djup-reserv och standard; 461 s på Lärarkalendern #41
     thinking_levels: [low, medium, high]
-    max_attempts: 2
+    max_attempts: 3
     retry_thinking_level: medium
-    stream_total_s: 1200
+    slow_attempt_s: 0
+    stream_total_s: 0
+    request_timeout_s: 1200
   gemini-3.1-flash-lite:  {thinking_levels: [low, medium, high]}       # värdelistan obekräftad, se röktestet
   gemini-2.5-pro:         {thinking_levels: [], thinking_budget: true}
 

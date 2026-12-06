@@ -674,7 +674,9 @@ def run_resilient_generation(
                 thinking_level=thinking,
                 grounding=grounding,
                 max_output_tokens=profile.max_output_tokens,
-                request_timeout_s=policy.request_timeout_s,
+                # nivåns tidsgräns per anrop begränsar även modellens tystnadsgräns
+                request_timeout_s=min(x for x in (policy.request_timeout_s, profile.request_timeout_s) if x)
+                if (policy.request_timeout_s or profile.request_timeout_s) else None,
             )
 
         config, applied_thinking = make_config()
@@ -688,7 +690,8 @@ def run_resilient_generation(
             attempt += 1
             elapsed = time.monotonic() - started
             # Ett nytt anrop kräver minst en hel tystnadsgräns kvar; strömmen kapas vid budgeten
-            if budget and elapsed + (policy.request_timeout_s or 0) > budget:
+            silence_s = min(x for x in (policy.request_timeout_s, profile.request_timeout_s, 10**9) if x)
+            if budget and elapsed + (silence_s if silence_s < 10**9 else 0) > budget:
                 fallback_reasons.append(f"{model_name}: tidsbudget {budget} s räcker inte för ett nytt anrop")
                 log(f"stopp: {int(elapsed)} s använt, budgeten {budget} s räcker inte för ett nytt anrop")
                 abort_all = True
