@@ -97,6 +97,7 @@ model_params:
     max_attempts: 2
     retry_thinking_level: medium
     stream_total_s: 1200           # 711 s på Lärarkalendern #41
+    request_timeout_s: 600         # tystnadsgräns: carbon var tyst > 300 s i 4 av 7 körningar 2026-12-06
   gemini-4-hydrogen:      {thinking_levels: [low, medium, high]}
   gemini-4-neon:                  # djup-reserv: tung som Carbon; 461 s på Lärarkalendern #41
     thinking_levels: [low, medium, high]

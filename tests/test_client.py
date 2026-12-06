@@ -463,20 +463,27 @@ def install_script(monkeypatch, script, durations=None):
     return fake
 
 
-def test_argon_gets_its_own_300_s_request_timeout(monkeypatch):
-    fake = install_script(monkeypatch, {"gemini-4-carbon": [ok_response()]})
+def expected_timeout_ms(tier, model):
+    return c.tiers.model_policy(c.tiers.load_config(), model, c.PROFILES[tier].request_timeout_s).request_timeout_s * 1000
+
+
+def test_primary_gets_its_own_request_timeout(monkeypatch):
+    fake = install_script(monkeypatch, {D1: [ok_response()]})
     assert c.run_resilient_generation("p", "sys", profile_name="djup").success
     _, cfg = fake.models.configs[0]
-    assert cfg.http_options.timeout == 300_000
+    assert cfg.http_options.timeout == expected_timeout_ms("djup", D1)
+    assert expected_timeout_ms("djup", "gemini-4-carbon") == 600_000   # tystnadsgräns för carbon
 
 
-def test_every_model_gets_a_300_s_timeout_in_milliseconds(monkeypatch):
+def test_every_model_gets_its_timeout_in_milliseconds(monkeypatch):
     fake = install_script(monkeypatch, {D1: [api_error(404)],
                                         D2: [ok_response()]})
     assert c.run_resilient_generation("p", "sys", profile_name="djup").success
     fake2 = install_script(monkeypatch, {SN: [ok_response()]})
     assert c.run_resilient_generation("p", "sys", profile_name="snabb").success
-    assert [cfg.http_options.timeout for _, cfg in fake.models.configs + fake2.models.configs] == [300_000] * 3
+    assert [cfg.http_options.timeout for _, cfg in fake.models.configs + fake2.models.configs] == \
+        [expected_timeout_ms("djup", D1), expected_timeout_ms("djup", D2), expected_timeout_ms("snabb", SN)]
+    assert expected_timeout_ms("djup", D2) == expected_timeout_ms("snabb", SN) == 300_000   # standardvärdet
 
 
 def test_argon_timeout_retried_once_with_lower_thinking_then_reserve(monkeypatch):
