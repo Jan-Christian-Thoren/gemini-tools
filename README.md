@@ -8,9 +8,9 @@ Alla anrop körs på en av tre nivåer. Modeller, resonemang, utdatagränser, ti
 
 | Nivå | Används för | Modell (enligt konfigurationen) | Resonemang | Max utdata |
 | --- | --- | --- | --- | --- |
-| `snabb` | standard: PR-sammanfattning, lint-förklaring, statusrapport | Flash | låg (Flash stöder inte minimal) | ~2 000 tokens |
-| `standard` | vanlig kodgranskning | Pro | låg | ~6 000 tokens |
-| `djup` | arkitektur, svår felsökning, säkerhet, utredningar | Carbon (reserv Argon, sedan 3.1 Pro) | hög | ~65 000 tokens (resonemanget räknas in) |
+| `snabb` | standard: PR-sammanfattning, lint-förklaring, statusrapport | Flash-Lite (reserv Hydrogen) | låg | ~4 000 tokens |
+| `standard` | vanlig kodgranskning | Neon (reserv Hydrogen) | låg | ~16 000 tokens |
+| `djup` | arkitektur, svår felsökning, säkerhet, utredningar | Carbon (reserv Neon, sedan 3.1 Pro) | hög | ~65 000 tokens (resonemanget räknas in) |
 
 **Så väljs nivån** (högst prioritet först):
 

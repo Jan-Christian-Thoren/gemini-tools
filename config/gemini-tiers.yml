@@ -31,32 +31,36 @@ budget:
 tiers:
   snabb:
     description: PR-sammanfattning, lint-förklaring, statusrapport
-    models: [gemini-3.8-flash]
-    thinking_level: minimal
-    max_output_tokens: 2000
+    # Modellval 2026-12-06 enligt Googles positionering (via Gemini Cloud Assist): Flash-Lite för
+    # korta svar, Hydrogen som reserv. Resonemanget räknas in i max_output_tokens.
+    models: [gemini-3.1-flash-lite, gemini-4-hydrogen]
+    thinking_level: low
+    max_output_tokens: 4000
     grounding: false
     request_timeout_s: 180
     run_budget_s: 420
     job_timeout_minutes: 12
   standard:
     description: vanlig kodgranskning
-    models: [gemini-3.1-pro-preview]
+    # Neon är Googles modell för komplex kod; Hydrogen som reserv (egen TPM-pott).
+    models: [gemini-4-neon, gemini-4-hydrogen]
     thinking_level: low
-    max_output_tokens: 6000
+    max_output_tokens: 16000
     grounding: false
     request_timeout_s: 360
-    run_budget_s: 720
+    run_budget_s: 900              # omförsök (360 s) plus reserv (360 s) plus marginal
     job_timeout_minutes: 18
   djup:
     description: arkitektur, svår felsökning, säkerhet, utredningar
     # Jämförelse 2026-12-06 (Lärarkalendern #41, samma fråga): alla fyra gemini-4 rätt; carbon mest
     # resonemang och källor (15 mot 7) men 711 s mot argons 350 s. Beslut Jan: bästa modell, kostnad i andra hand.
-    models: [gemini-4-carbon, gemini-4-argon, gemini-3.1-pro-preview]
+    # Reserv Neon (rätt svar på #41 på 461 s, egen TPM-pott); Argon kostar som Carbon sedan 1/12 och tas ur nivåerna.
+    models: [gemini-4-carbon, gemini-4-neon, gemini-3.1-pro-preview]
     thinking_level: high
     max_output_tokens: 65536       # resonemanget räknas in; 32 000 räckte inte (Lärarkalendern #34, 2026-12-05)
     grounding: true
     request_timeout_s: 1200        # också serverns deadline (504 DEADLINE_EXCEEDED vid 660 s)
-    run_budget_s: 2500             # carbon 1 200 s + argon 1 200 s + marginal
+    run_budget_s: 2500             # carbon 1 200 s + neon 1 200 s + marginal
     job_timeout_minutes: 50
 
 # Vad varje modell stöder (verifierat med tools/smoke_test.py på Vertex AI global, 2026-11-01).
@@ -94,7 +98,12 @@ model_params:
     retry_thinking_level: medium
     stream_total_s: 1200           # 711 s på Lärarkalendern #41
   gemini-4-hydrogen:      {thinking_levels: [low, medium, high]}
-  gemini-4-neon:          {thinking_levels: [low, medium, high]}
+  gemini-4-neon:                  # djup-reserv: tung som Carbon; 461 s på Lärarkalendern #41
+    thinking_levels: [low, medium, high]
+    max_attempts: 2
+    retry_thinking_level: medium
+    stream_total_s: 1200
+  gemini-3.1-flash-lite:  {thinking_levels: [low, medium, high]}       # värdelistan obekräftad, se röktestet
   gemini-2.5-pro:         {thinking_levels: [], thinking_budget: true}
 
 # Gamla profilnamn (GEMINI_PROFILE) pekar på en nivå.
@@ -102,13 +111,19 @@ aliases:
   standard_review: snabb
   deep_investigation: djup
 
-# UPPSKATTNING. USD per 1 miljon tokens; resonemangstokens debiteras som utdata.
-# PLATSHÅLLARE: verifiera mot Vertex AI:s prislista och oktoberfakturan innan siffrorna används
-# till något annat än att jämföra nivåer med varandra.
+# UPPSKATTNING i sidfoten och budgetlarmet. USD per 1 miljon tokens; resonemangstokens debiteras som utdata.
 pricing:
   usd_to_sek: 10.5
+  # Källa: Gemini Cloud Assist 2026-12-06 som hänvisar till Model Garden-prislistan (Standard PayGo,
+  # location global, USD per 1M tokens). OBEKRÄFTAT mot prislistan och fakturan. Resonemang debiteras
+  # som utdata. Google Search grounding ingår inte: 5 000 sökfrågor/månad gratis, sedan $14/1 000.
+  # gemini-3.8-flash: introduktionspris t.o.m. 2026-12-31, fördubblas 2027-01-01.
   models:
-    gemini-3.8-flash:       {input: 0.30, output: 2.50}
+    gemini-4-carbon:        {input: 4.00, output: 20.00}
+    gemini-4-argon:         {input: 4.00, output: 20.00}
+    gemini-4-neon:          {input: 3.00, output: 15.00}
+    gemini-4-hydrogen:      {input: 1.50, output: 7.50}
     gemini-3.1-pro-preview: {input: 2.00, output: 12.00}
+    gemini-3.8-flash:       {input: 0.75, output: 3.75}
+    gemini-3.1-flash-lite:  {input: 0.25, output: 1.50}
     gemini-2.5-pro:         {input: 1.25, output: 10.00}
-    gemini-4-argon:         {input: 4.00, output: 24.00}
