@@ -85,6 +85,10 @@ model_params:
     max_attempts: 2
     retry_thinking_level: medium
     stream_total_s: 1200           # lyckade djup-svar tog 290–511 s; 600 s kapade tre av tolv
+  # Provade 2026-12-06 med djup-inställningar (high, grounding, 65 536, strömmat): alla svarade.
+  gemini-4-carbon:        {thinking_levels: [low, medium, high], stream_total_s: 1200}
+  gemini-4-hydrogen:      {thinking_levels: [low, medium, high]}
+  gemini-4-neon:          {thinking_levels: [low, medium, high]}
   gemini-2.5-pro:         {thinking_levels: [], thinking_budget: true}
 
 # Gamla profilnamn (GEMINI_PROFILE) pekar på en nivå.

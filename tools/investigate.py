@@ -18,29 +18,9 @@ REPORT_HEADER = "## 📋 Gemini Utredningsrapport"
 STATUS_FAILURE_HEADER = "## ⚠️ Gemini Utredning – Körning avbruten"
 STATUS_SKIPPED_HEADER = "## ⏸️ Gemini Utredning – ingen körning"
 
-def main():
-    issue_number = int(os.environ["ISSUE_NUMBER"])
-    _, repo = get_github_context()
-    cfg = tiers.load_config()
-    event_name, event = tiers.load_github_event()
-    tiers.settle(cfg, event_name, event)
-    issue = repo.get_issue(number=issue_number)  # läses efter väntan: aktuell text och aktuella etiketter
-    event = tiers.with_fresh_labels(event, [l.name for l in issue.labels])
-    choice = tiers.select_tier(cfg, event_name, event)
-
-    print(f"Hanterar Issue #{issue_number}: {issue.title} (händelse {event_name or 'okänd'})")
-
-    comments = list(issue.get_comments())
-    has_previous = any(REPORT_HEADER in (c.body or "") for c in comments)
-    recent_djup = tiers.djup_recently_used([(c.body, c.created_at) for c in comments], cfg)
-    run, note = tiers.should_run(event_name, event, choice, has_previous, recent_djup)
-    if not run:
-        if note:
-            issue.create_comment(f"{STATUS_SKIPPED_HEADER}\n\n{note}. Ingen modell anropades.")
-        print(f"Ingen körning: {note or 'redan utredd eller inget val'}")
-        sys.exit(0)
-
-    # Läs in och bifoga nämnda filer, inom nivåkonfigurationens storleksgräns
+def build_prompt(issue, issue_number: int, cfg: dict, extra: str = "") -> tuple[str, list, list]:
+    """Utredningens fråga: titel, beskrivning och repofiler som nämns med sökväg i beskrivningen,
+    inom max_input_bytes. Returnerar (prompt, bifogade filer, filer över gränsen)."""
     body_text = issue.body if issue.body else ""
     raw_matches = re.findall(
         r"`([a-zA-Z0-9_\-./]+\.[a-zA-Z0-9]+)`|(?:\s|^)([a-zA-Z0-9_\-./]+\.[a-zA-Z0-9]+)",
@@ -70,8 +50,6 @@ def main():
     context_block = ("\n---\n### Källkodsfiler från repot\n" + "\n".join(attached_files)) if attached_files else ""
     if skipped:
         context_block += f"\n*(Ej bifogade, över gränsen {cfg['max_input_bytes']} byte: {', '.join(skipped)})*\n"
-    extra = f"\n---\n### Extra fråga från {event['comment']['user']['login']}\n{choice.extra_prompt}\n" \
-        if choice.extra_prompt else ""
 
     prompt = f"""
 ### Uppdragsbeskrivning (GitHub Issue #{issue_number})
@@ -84,6 +62,34 @@ def main():
 ---
 Vänligen leverera en utredningsrapport formaterad i ren Markdown.
 """
+    return prompt, attached_files, skipped
+
+
+def main():
+    issue_number = int(os.environ["ISSUE_NUMBER"])
+    _, repo = get_github_context()
+    cfg = tiers.load_config()
+    event_name, event = tiers.load_github_event()
+    tiers.settle(cfg, event_name, event)
+    issue = repo.get_issue(number=issue_number)  # läses efter väntan: aktuell text och aktuella etiketter
+    event = tiers.with_fresh_labels(event, [l.name for l in issue.labels])
+    choice = tiers.select_tier(cfg, event_name, event)
+
+    print(f"Hanterar Issue #{issue_number}: {issue.title} (händelse {event_name or 'okänd'})")
+
+    comments = list(issue.get_comments())
+    has_previous = any(REPORT_HEADER in (c.body or "") for c in comments)
+    recent_djup = tiers.djup_recently_used([(c.body, c.created_at) for c in comments], cfg)
+    run, note = tiers.should_run(event_name, event, choice, has_previous, recent_djup)
+    if not run:
+        if note:
+            issue.create_comment(f"{STATUS_SKIPPED_HEADER}\n\n{note}. Ingen modell anropades.")
+        print(f"Ingen körning: {note or 'redan utredd eller inget val'}")
+        sys.exit(0)
+
+    extra = f"\n---\n### Extra fråga från {event['comment']['user']['login']}\n{choice.extra_prompt}\n" \
+        if choice.extra_prompt else ""
+    prompt, attached_files, skipped = build_prompt(issue, issue_number, cfg, extra)
 
     budget_md = repo_budget_note(repo, cfg)
     role_text, role_source = load_system_role(DEFAULT_ROLE)

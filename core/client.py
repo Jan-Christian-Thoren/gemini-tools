@@ -48,6 +48,9 @@ PROFILES: dict[str, ExecutionProfile] = _profiles_from_tiers()
 
 ALL_APPROVED_MODELS = {
     "gemini-4-argon",
+    "gemini-4-carbon",     # godkända 2026-12-06 för jämförelse (tools/compare_models.py); ingen nivå än
+    "gemini-4-hydrogen",
+    "gemini-4-neon",
     "gemini-3.1-pro-preview",
     "gemini-2.5-pro",
     "gemini-3.8-flash",
