@@ -68,7 +68,7 @@ def run(profile="deep_investigation"):
 
 def test_profile_model_selection(monkeypatch):
     fake = install(monkeypatch, list(c.ALL_APPROVED_MODELS), {m: ok_response() for m in c.ALL_APPROVED_MODELS})
-    assert run("deep_investigation").chosen_model == "gemini-4-argon"
+    assert run("deep_investigation").chosen_model == "gemini-4-carbon"
     assert run("standard_review").chosen_model == "gemini-3.8-flash"
 
 
@@ -98,7 +98,7 @@ def test_non_retryable_errors_stop_without_fallback(monkeypatch, code):
     fake = install(monkeypatch, list(c.ALL_APPROVED_MODELS), {m: api_error(code) for m in c.ALL_APPROVED_MODELS})
     result = run()
     assert not result.success
-    assert fake.models.calls == ["gemini-4-argon"]
+    assert fake.models.calls == ["gemini-4-carbon"]
     assert "SECRET-RAW-TEXT" not in result.audit_md
     assert str(code) in result.audit_md
 
@@ -175,7 +175,7 @@ def test_400_without_grounding_still_aborts(monkeypatch):
     fake = install(monkeypatch, list(c.ALL_APPROVED_MODELS), {m: api_error(400) for m in c.ALL_APPROVED_MODELS})
     result = run()
     assert not result.success
-    assert fake.models.calls == ["gemini-4-argon", "gemini-4-argon"]  # med och utan grounding
+    assert fake.models.calls == ["gemini-4-carbon", "gemini-4-carbon"]  # med och utan grounding
     assert "avaktiverad" in result.audit_md
 
 
@@ -202,8 +202,8 @@ def test_grounding_dropped_on_429_then_succeeds(monkeypatch):
     fake = install(monkeypatch, list(c.ALL_APPROVED_MODELS), {})
     fake.models = Models(list(c.ALL_APPROVED_MODELS), {})
     result = run()
-    assert result.success and result.chosen_model == "gemini-4-argon"
-    assert fake.models.calls == [("gemini-4-argon", True), ("gemini-4-argon", False)]
+    assert result.success and result.chosen_model == "gemini-4-carbon"
+    assert fake.models.calls == [("gemini-4-carbon", True), ("gemini-4-carbon", False)]
     assert "Grounding:** `avaktiverad (kvot/stöd saknas)`" in result.audit_md
 
 
@@ -342,7 +342,7 @@ def test_tier_limits_reach_the_config():
     cfg, _ = c.build_generation_config("gemini-3.8-flash", "s", 0.1, "minimal", grounding=False, max_output_tokens=2000)
     assert cfg.max_output_tokens == 2000
     assert c.PROFILES["snabb"].max_output_tokens == 2000
-    assert c.PROFILES["djup"].primary_model == "gemini-4-argon"
+    assert c.PROFILES["djup"].primary_model == "gemini-4-carbon"
     assert "flash" not in " ".join(c.PROFILES["djup"].allowed_fallbacks)
 
 
@@ -460,15 +460,15 @@ def install_script(monkeypatch, script, durations=None):
 
 
 def test_argon_gets_its_own_300_s_request_timeout(monkeypatch):
-    fake = install_script(monkeypatch, {"gemini-4-argon": [ok_response()]})
+    fake = install_script(monkeypatch, {"gemini-4-carbon": [ok_response()]})
     assert c.run_resilient_generation("p", "sys", profile_name="djup").success
     _, cfg = fake.models.configs[0]
     assert cfg.http_options.timeout == 300_000
 
 
 def test_every_model_gets_a_300_s_timeout_in_milliseconds(monkeypatch):
-    fake = install_script(monkeypatch, {"gemini-4-argon": [api_error(404)],
-                                        "gemini-3.1-pro-preview": [ok_response()]})
+    fake = install_script(monkeypatch, {"gemini-4-carbon": [api_error(404)],
+                                        "gemini-4-argon": [ok_response()]})
     assert c.run_resilient_generation("p", "sys", profile_name="djup").success
     fake2 = install_script(monkeypatch, {"gemini-3.8-flash": [ok_response()]})
     assert c.run_resilient_generation("p", "sys", profile_name="snabb").success
@@ -477,39 +477,39 @@ def test_every_model_gets_a_300_s_timeout_in_milliseconds(monkeypatch):
 
 def test_argon_timeout_retried_once_with_lower_thinking_then_reserve(monkeypatch):
     fake = install_script(monkeypatch, {
-        "gemini-4-argon": [httpx.ReadTimeout("x"), httpx.ReadTimeout("x")],
-        "gemini-3.1-pro-preview": [ok_response()],
-    }, durations={"gemini-4-argon": 100})
+        "gemini-4-carbon": [httpx.ReadTimeout("x"), httpx.ReadTimeout("x")],
+        "gemini-4-argon": [ok_response()],
+    }, durations={"gemini-4-carbon": 50})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and r.chosen_model == "gemini-3.1-pro-preview"
-    assert fake.models.calls == ["gemini-4-argon", "gemini-4-argon", "gemini-3.1-pro-preview"]
-    levels = [str(cfg.thinking_config.thinking_level).lower() for m, cfg in fake.models.configs if m == "gemini-4-argon"]
+    assert r.success and r.chosen_model == "gemini-4-argon"
+    assert fake.models.calls == ["gemini-4-carbon", "gemini-4-carbon", "gemini-4-argon"]
+    levels = [str(cfg.thinking_config.thinking_level).lower() for m, cfg in fake.models.configs if m == "gemini-4-carbon"]
     assert "high" in levels[0] and "medium" in levels[1]
     assert "nätverkstimeout (ReadTimeout)" in r.audit_md
 
 
 def test_slow_argon_failure_goes_straight_to_reserve(monkeypatch):
     fake = install_script(monkeypatch, {
-        "gemini-4-argon": [httpx.RemoteProtocolError("x")],
-        "gemini-3.1-pro-preview": [ok_response()],
-    }, durations={"gemini-4-argon": 270})
+        "gemini-4-carbon": [httpx.RemoteProtocolError("x")],
+        "gemini-4-argon": [ok_response()],
+    }, durations={"gemini-4-carbon": 270})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == ["gemini-4-argon", "gemini-3.1-pro-preview"]
+    assert r.success and fake.models.calls == ["gemini-4-carbon", "gemini-4-argon"]
     assert "RemoteProtocolError" in r.audit_md and "efter 270 s" in r.audit_md
 
 
 def test_worst_case_argon_leaves_budget_for_the_reserve(monkeypatch):
     # två fulla timeouts på argon (2 x 300 s + väntan) ska lämna plats för reservens hela tidsgräns
     install_script(monkeypatch, {
-        "gemini-4-argon": [httpx.ReadTimeout("x"), httpx.ReadTimeout("x")],
-        "gemini-3.1-pro-preview": [ok_response()],
-    }, durations={"gemini-4-argon": 179})
+        "gemini-4-carbon": [httpx.ReadTimeout("x"), httpx.ReadTimeout("x")],
+        "gemini-4-argon": [ok_response()],
+    }, durations={"gemini-4-carbon": 179})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and r.chosen_model == "gemini-3.1-pro-preview"
+    assert r.success and r.chosen_model == "gemini-4-argon"
     djup = c.PROFILES["djup"]
-    policy = c.tiers.model_policy(c.tiers.load_config(), "gemini-4-argon", djup.request_timeout_s)
+    policy = c.tiers.model_policy(c.tiers.load_config(), "gemini-4-carbon", djup.request_timeout_s)
     # ett långt försök (> slow_attempt_s) går direkt till reserven, som då får hela sin gräns
-    reserve = c.tiers.model_policy(c.tiers.load_config(), "gemini-3.1-pro-preview", djup.request_timeout_s)
+    reserve = c.tiers.model_policy(c.tiers.load_config(), "gemini-4-argon", djup.request_timeout_s)
     assert policy.max_call_s + 5 + reserve.max_call_s <= djup.run_budget_s
 
 
@@ -554,7 +554,7 @@ def test_empty_stream_is_an_interruption_not_an_empty_answer():
 
 
 def test_all_levels_are_streamed_with_thought_summaries(monkeypatch):
-    for tier, model in (("djup", "gemini-4-argon"), ("standard", "gemini-3.1-pro-preview"),
+    for tier, model in (("djup", "gemini-4-carbon"), ("standard", "gemini-3.1-pro-preview"),
                         ("snabb", "gemini-3.8-flash")):
         fake = install_script(monkeypatch, {model: [ok_response()]})
         assert c.run_resilient_generation("p", "sys", profile_name=tier).success
@@ -584,20 +584,20 @@ def test_merge_stream_over_many_chunks_keeps_text_finish_and_sources():
 
 def test_timeout_after_more_than_120_s_goes_straight_to_the_next_model(monkeypatch):
     fake = install_script(monkeypatch, {
-        "gemini-4-argon": [httpx.ReadTimeout("x"), ok_response()],
-        "gemini-3.1-pro-preview": [ok_response()],
-    }, durations={"gemini-4-argon": 121})
+        "gemini-4-carbon": [httpx.ReadTimeout("x"), ok_response()],
+        "gemini-4-argon": [ok_response()],
+    }, durations={"gemini-4-carbon": 121})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == ["gemini-4-argon", "gemini-3.1-pro-preview"]
+    assert r.success and fake.models.calls == ["gemini-4-carbon", "gemini-4-argon"]
     assert "nätverkstimeout (ReadTimeout) efter 121 s" in r.audit_md
 
 
 def test_error_inside_the_stream_is_handled_like_a_call_error(monkeypatch):
-    fake = install_script(monkeypatch, {"gemini-4-argon": [httpx.RemoteProtocolError("x")],
-                                        "gemini-3.1-pro-preview": [ok_response()]},
-                          durations={"gemini-4-argon": 300})
+    fake = install_script(monkeypatch, {"gemini-4-carbon": [httpx.RemoteProtocolError("x")],
+                                        "gemini-4-argon": [ok_response()]},
+                          durations={"gemini-4-carbon": 300})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and r.chosen_model == "gemini-3.1-pro-preview"
+    assert r.success and r.chosen_model == "gemini-4-argon"
 
 
 def test_stream_longer_than_its_cap_is_a_timeout(monkeypatch):
@@ -622,14 +622,14 @@ def test_no_retry_on_argon_when_it_would_starve_the_reserve(monkeypatch):
     # utan 120 s-regeln: 400 s in ryms inte ett nytt argon-försök (1200 s) plus reservens 600 s i 2100 s
     from core import tiers
     cfg = tiers.load_config()
-    cfg["model_params"]["gemini-4-argon"]["slow_attempt_s"] = 1000
+    cfg["model_params"]["gemini-4-carbon"]["slow_attempt_s"] = 1000
     monkeypatch.setattr(c.tiers, "load_config", lambda *a, **k: cfg)
     fake = install_script(monkeypatch, {
-        "gemini-4-argon": [httpx.ConnectError("x"), ok_response()],
-        "gemini-3.1-pro-preview": [ok_response()],
-    }, durations={"gemini-4-argon": 400})
+        "gemini-4-carbon": [httpx.ConnectError("x"), ok_response()],
+        "gemini-4-argon": [ok_response()],
+    }, durations={"gemini-4-carbon": 400})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == ["gemini-4-argon", "gemini-3.1-pro-preview"]
+    assert r.success and fake.models.calls == ["gemini-4-carbon", "gemini-4-argon"]
     assert "inget omförsök" in r.audit_md
 
 
@@ -727,11 +727,11 @@ def test_blocked_prompt_is_not_retried():
 
 
 def test_interrupted_argon_stream_goes_to_the_reserve_with_a_clear_reason(monkeypatch):
-    fake = install_script(monkeypatch, {"gemini-4-argon": [c.StreamIncomplete("12 delsvar, varav 12 resonemang, 0 med text")],
-                                        "gemini-3.1-pro-preview": [ok_response()]},
-                          durations={"gemini-4-argon": 268})
+    fake = install_script(monkeypatch, {"gemini-4-carbon": [c.StreamIncomplete("12 delsvar, varav 12 resonemang, 0 med text")],
+                                        "gemini-4-argon": [ok_response()]},
+                          durations={"gemini-4-carbon": 268})
     r = c.run_resilient_generation("p", "sys", profile_name="djup")
-    assert r.success and fake.models.calls == ["gemini-4-argon", "gemini-3.1-pro-preview"]
+    assert r.success and fake.models.calls == ["gemini-4-carbon", "gemini-4-argon"]
     assert "strömmen slutade utan slutsignal (12 delsvar, varav 12 resonemang, 0 med text) efter 268 s" in r.audit_md
 
 

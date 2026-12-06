@@ -49,13 +49,15 @@ tiers:
     job_timeout_minutes: 18
   djup:
     description: arkitektur, svår felsökning, säkerhet, utredningar
-    models: [gemini-4-argon, gemini-3.1-pro-preview]
+    # Jämförelse 2026-12-06 (Lärarkalendern #41, samma fråga): alla fyra gemini-4 rätt; carbon mest
+    # resonemang och källor (15 mot 7) men 711 s mot argons 350 s. Beslut Jan: bästa modell, kostnad i andra hand.
+    models: [gemini-4-carbon, gemini-4-argon, gemini-3.1-pro-preview]
     thinking_level: high
     max_output_tokens: 65536       # resonemanget räknas in; 32 000 räckte inte (Lärarkalendern #34, 2026-12-05)
     grounding: true
     request_timeout_s: 1200        # också serverns deadline (504 DEADLINE_EXCEEDED vid 660 s)
-    run_budget_s: 2100
-    job_timeout_minutes: 40
+    run_budget_s: 2500             # carbon 1 200 s + argon 1 200 s + marginal
+    job_timeout_minutes: 50
 
 # Vad varje modell stöder (verifierat med tools/smoke_test.py på Vertex AI global, 2026-11-01).
 # En nivås thinking_level som modellen inte stöder höjs till närmaste stödda nivå uppåt.
@@ -86,7 +88,11 @@ model_params:
     retry_thinking_level: medium
     stream_total_s: 1200           # lyckade djup-svar tog 290–511 s; 600 s kapade tre av tolv
   # Provade 2026-12-06 med djup-inställningar (high, grounding, 65 536, strömmat): alla svarade.
-  gemini-4-carbon:        {thinking_levels: [low, medium, high], stream_total_s: 1200}
+  gemini-4-carbon:                # djup: förstahandsmodell sedan 2026-12-06, tung som argon
+    thinking_levels: [low, medium, high]
+    max_attempts: 2
+    retry_thinking_level: medium
+    stream_total_s: 1200           # 711 s på Lärarkalendern #41
   gemini-4-hydrogen:      {thinking_levels: [low, medium, high]}
   gemini-4-neon:          {thinking_levels: [low, medium, high]}
   gemini-2.5-pro:         {thinking_levels: [], thinking_budget: true}
