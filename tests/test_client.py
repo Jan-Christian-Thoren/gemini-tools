@@ -791,3 +791,14 @@ def test_every_tier_leaves_room_for_its_reserve(tier):
         assert caps[0] + 5 + caps[1] <= prof.run_budget_s, (tier, caps, prof.run_budget_s)
     assert all(m in c.ALL_APPROVED_MODELS for m in models)
     assert all(m in cfg["pricing"]["models"] for m in models), "varje nivåmodell ska ha ett pris i pristabellen"
+
+
+def test_progress_callback_sees_every_attempt_and_cannot_break_the_run(monkeypatch):
+    install_script(monkeypatch, {D1: [httpx.ReadTimeout("x"), ok_response()]}, durations={D1: 60})
+    seen = []
+
+    def cb(ev):
+        seen.append((ev["model"], ev["attempt"], ev["max_attempts"]))
+        raise RuntimeError("statusfel")
+    r = c.run_resilient_generation("p", "sys", profile_name="djup", on_progress=cb)
+    assert r.success and seen == [(D1, 1, 3), (D1, 2, 3)]

@@ -16,6 +16,8 @@ DEFAULT_ROLE = (
 
 REPORT_HEADER = "## 📋 Gemini Utredningsrapport"
 SPLIT_HEADER = "### ✂️ Förslag: dela upp utredningen"
+PROGRESS_HEADER = "## ⏳ Gemini Utredning – pågår"
+LOCAL_TZ = "Europe/Stockholm"
 
 # Orsaker där en mindre fråga hjälper: tid, avbrott och serverfel. Behörighet och konfiguration gör det inte.
 TIME_MARKERS = ("tidsbudget", "timeout", "nätverksfel", "utan slutsignal", "504", "500", "serverfel")
@@ -30,6 +32,55 @@ SPLIT_ROLE = (
 )
 STATUS_FAILURE_HEADER = "## ⚠️ Gemini Utredning – Körning avbruten"
 STATUS_SKIPPED_HEADER = "## ⏸️ Gemini Utredning – ingen körning"
+
+def _local(ts: float) -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(ts, ZoneInfo(LOCAL_TZ)).strftime("%H:%M")
+
+
+class ProgressComment:
+    """Statuskommentar i issuet medan en djup-utredning pågår. Postas vid start, uppdateras vid varje
+    nytt modellanrop och tas bort när rapporten är postad. Fel här stoppar aldrig utredningen."""
+
+    def __init__(self, issue, tier: str, models: list[str], budget_s: int, now=None):
+        import time as _t
+        self.issue, self.tier, self.models, self.budget_s = issue, tier, models, budget_s
+        self.now = now or _t.time
+        self.started = self.now()
+        self.comment = None
+        self._post(["Startar."])
+
+    def body(self, lines: list[str]) -> str:
+        return (f"{PROGRESS_HEADER}\n\nNivå: **{self.tier}** · startad {_local(self.started)} · "
+                f"modellordning: {' → '.join(f'`{m}`' for m in self.models)} · längsta tid cirka "
+                f"{round(self.budget_s / 3600, 1)} h.\n\n" + "\n".join(f"- {l}" for l in lines) +
+                "\n\n*Kommentaren uppdateras vid varje nytt försök och tas bort när rapporten är postad. "
+                "Ligger den kvar länge utan rapport: se körningen under Actions.*")
+
+    def _post(self, lines):
+        try:
+            if self.comment is None:
+                self.comment = self.issue.create_comment(self.body(lines))
+            else:
+                self.comment.edit(self.body(lines))
+        except Exception as err:
+            print(f"Statuskommentaren kunde inte uppdateras ({type(err).__name__})")
+
+    def update(self, ev: dict):
+        lines = [f"Nu: `{ev['model']}`, försök {ev['attempt']} av {ev['max_attempts']}, resonemang "
+                 f"{ev['thinking']}, startat {_local(self.now())} ({ev['elapsed_s'] // 60} min in i körningen)."]
+        if ev.get("previous"):
+            lines.append(f"Tidigare: {ev['previous'][:300]}")
+        self._post(lines)
+
+    def remove(self):
+        try:
+            if self.comment is not None:
+                self.comment.delete()
+        except Exception as err:
+            print(f"Statuskommentaren kunde inte tas bort ({type(err).__name__})")
+
 
 def needs_split(result, tier: str) -> str:
     """Orsak att föreslå uppdelning (tom sträng = ingen). Bara för djup: kapat svar, eller misslyckande av
@@ -134,12 +185,17 @@ def main():
     budget_md = repo_budget_note(repo, cfg)
     role_text, role_source = load_system_role(DEFAULT_ROLE)
     print(f"Rollkälla: {role_source}, nivå: {choice.tier} ({choice.source})")
+    progress = None
+    if choice.tier == "djup":
+        t = tiers.get_tier(cfg, choice.tier)
+        progress = ProgressComment(issue, choice.tier, list(t.models), t.run_budget_s)
     result = run_resilient_generation(
         prompt=prompt,
         system_instruction=role_text,
         role_source=role_source,
         profile_name=choice.tier,
         tier_source=choice.source,
+        on_progress=progress.update if progress else None,
     )
     skipped_note = f"\n*Filer över storleksgränsen bifogades inte: {', '.join(skipped)}.*" if skipped else ""
 
@@ -155,6 +211,8 @@ Utredningen kunde inte genomföras med godkänd analysmodell. Inget tekniskt res
 
 {result.audit_md}{skipped_note}{budget_block}{split_md}
 """)
+        if progress:
+            progress.remove()
         print("Körning avbruten; statusrapport postad.")
         sys.exit(1)
 
@@ -169,6 +227,8 @@ Utredningen kunde inte genomföras med godkänd analysmodell. Inget tekniskt res
 *Automatiserad rapport genererad via Gemini API.{attached_summary}*{split_md}"""
 
     issue.create_comment(final_comment)
+    if progress:
+        progress.remove()
     print(f"Rapport postad med {result.chosen_model}.")
 
 

@@ -602,6 +602,7 @@ def run_resilient_generation(
     profile_name: str = "deep_investigation",
     temperature: float = 0.1,
     tier_source: str = "default",
+    on_progress=None,
 ) -> GenerationResult:
     """
     Kör modellförfrågan enligt vald profil med strikt felklassning,
@@ -698,6 +699,13 @@ def run_resilient_generation(
                 log(f"stopp: {int(elapsed)} s använt, budgeten {budget} s räcker inte för ett nytt anrop")
                 abort_all = True
                 break
+            if on_progress:
+                try:   # statusvisning får aldrig stoppa körningen
+                    on_progress({"model": model_name, "attempt": attempt, "max_attempts": max_attempts,
+                                 "thinking": applied_thinking or "standard", "elapsed_s": int(elapsed),
+                                 "previous": "; ".join(fallback_reasons)})
+                except Exception as err:
+                    log(f"statusuppdatering misslyckades ({type(err).__name__})")
             log(f"anrop {attempt}/{max_attempts} till {model_name} (grounding {'på' if grounding else 'av'}, "
                 f"resonemang {applied_thinking or 'standard'}, "
                 f"{'strömmat, tystnadsgräns' if policy.stream else 'tidsgräns'} {policy.request_timeout_s or 'ingen'} s)")
