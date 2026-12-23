@@ -26,8 +26,19 @@ def test_config_has_three_tiers_and_no_flash_in_djup():
     assert CFG["default_tier"] == "snabb"
 
 
-def test_default_is_snabb():
-    assert tiers.select_tier(CFG, "pull_request", pr()) == tiers.TierChoice("snabb", "default")
+def test_review_default_is_standard():
+    assert CFG["review_default_tier"] == "standard"
+    assert tiers.select_tier(CFG, "pull_request", pr()) == tiers.TierChoice("standard", "default")
+
+
+def test_review_default_falls_back_to_default_tier():
+    cfg = {k: v for k, v in CFG.items() if k != "review_default_tier"}
+    assert tiers.select_tier(cfg, "pull_request", pr()) == tiers.TierChoice("snabb", "default")
+
+
+def test_issue_default_is_snabb():
+    ev = {"action": "labeled", "label": {"name": "utredning"}, "issue": {"labels": [{"name": "utredning"}]}}
+    assert tiers.select_tier(CFG, "issues", ev) == tiers.TierChoice("snabb", "default")
 
 
 def test_label_selects_tier():

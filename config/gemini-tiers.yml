@@ -4,13 +4,14 @@
 # Val av nivå, i prioritetsordning:
 #   1. Kommentarkommando  /gemini snabb|standard|djup [fri fråga]   (djup bara för djup_command_users)
 #   2. Label              ai:snabb | ai:standard | ai:djup
-#   3. Default            snabb
+#   3. Default            standard för kodgranskning av PR (review_default_tier), annars snabb
 # Ingen nivå eskalerar automatiskt: modellreserven inom en nivå går bara till samma eller
 # billigare modell.
 
 owner: Jan-Christian-Thoren          # GitHub-organisationen; kan inte själv skriva kommentarer
 djup_command_users: [jthoren69]     # personkonton som får köra /gemini djup (Jans konto)
-default_tier: snabb
+default_tier: snabb                 # utredningar på issues utan ai:-label
+review_default_tier: standard       # kodgranskning av PR utan ai:-label (neon, beslut 2026-12-23)
 command_associations: [OWNER, MEMBER, COLLABORATOR]   # vilka som får använda /gemini
 max_input_bytes: 200000          # större diff eller bilagor trunkeras och det står i rapporten
 djup_per_item_per_hour: 1        # högst ett djup-anrop per PR/issue och timme

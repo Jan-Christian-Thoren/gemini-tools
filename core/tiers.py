@@ -79,6 +79,8 @@ def select_tier(cfg: dict, event_name: str, event: dict) -> TierChoice:
     if ai:
         # flera ai-labels: billigaste vinner, så att en kvarglömd ai:djup inte tar över i onödan
         return TierChoice(min(ai, key=TIER_NAMES.index), "label")
+    if event_name == "pull_request":
+        return TierChoice(cfg.get("review_default_tier") or cfg.get("default_tier", "snabb"), "default")
     return TierChoice(cfg.get("default_tier", "snabb"), "default")
 
 

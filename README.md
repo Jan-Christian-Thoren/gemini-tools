@@ -16,7 +16,7 @@ Alla anrop körs på en av tre nivåer. Modeller, resonemang, utdatagränser, ti
 
 1. **Kommentar** i PR:en eller issuet: `/gemini snabb|standard|djup [fri fråga]`. Den fria texten skickas med som extra fråga. Kommandot får användas av repots medlemmar; `djup` bara av kontona i `djup_command_users` (ägarens personkonto; organisationen själv kan inte kommentera).
 2. **Label:** `ai:snabb`, `ai:standard` eller `ai:djup`. Att sätta labeln startar en körning. Har en PR flera ai-labels gäller den billigaste.
-3. **Default:** `snabb`.
+3. **Default:** `standard` (neon) för kodgranskning av PR (`review_default_tier`), `snabb` för utredningar på issues (`default_tier`).
 
 Ingenting eskalerar av sig självt: en modell som inte svarar ersätts bara av samma eller en billigare modell inom nivån.
 
