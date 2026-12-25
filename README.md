@@ -45,6 +45,8 @@ Skapa aldrig issuet med etiketterna direkt (`gh issue create --label utredning,a
 
 **Sidfoten i varje bot-kommentar** visar plattform (Vertex AI eller AI Studio), nivå och hur den valdes, modell, tokens (in, ut och varav thinking) och en uppskattad kostnad i kronor från pristabellen i konfigurationen. Priserna där är uppskattningar och ska stämmas av mot fakturan.
 
+**Runner:** snabb och standard körs på `ubuntu-slim` (en kärna, 0,002 USD per minut mot 0,006 för `ubuntu-latest`, jobbgräns 15 min) med `timeout-minutes: 14`. Nivåernas tidsbudget ryms där, och ett test vaktar det. Djup körs på `ubuntu-latest` med 355 min. Workflowen väljer runner med samma villkor som för tidsgränsen.
+
 ## Plattform
 
 `GCP_SA_KEY` (service account-JSON) ger Vertex AI; utan den används `GEMINI_API_KEY` mot AI Studio. Nyckelns innehåll loggas aldrig.

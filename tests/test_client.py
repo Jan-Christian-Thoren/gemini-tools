@@ -474,7 +474,7 @@ def test_primary_gets_its_own_request_timeout(monkeypatch):
     _, cfg = fake.models.configs[0]
     assert cfg.http_options.timeout == expected_timeout_ms("djup", D1)
     assert expected_timeout_ms("djup", "gemini-4-carbon") == 1_200_000   # tystnadsgräns för carbon i djup
-    assert expected_timeout_ms("standard", "gemini-4-neon") == 360_000   # standards gräns begränsar neon
+    assert expected_timeout_ms("standard", "gemini-4-neon") == 330_000   # standards gräns begränsar neon
 
 
 def test_every_model_gets_its_timeout_in_milliseconds(monkeypatch):

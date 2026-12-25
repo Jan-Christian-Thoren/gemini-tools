@@ -186,3 +186,11 @@ def test_no_downgrade_settings_left_in_the_config():
 def test_month_start():
     assert tiers.month_start(datetime(2026, 11, 17, 9, 5, tzinfo=timezone.utc)) == \
         datetime(2026, 11, 1, tzinfo=timezone.utc)
+
+
+def test_snabb_and_standard_fit_ubuntu_slim():
+    # ubuntu-slim stoppar jobb efter 15 min; nivån måste hinna posta sin statusrapport före det
+    for name in ("snabb", "standard"):
+        t = CFG["tiers"][name]
+        assert t["job_timeout_minutes"] <= 14, name
+        assert t["run_budget_s"] + 90 <= t["job_timeout_minutes"] * 60, name

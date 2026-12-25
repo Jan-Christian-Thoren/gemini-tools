@@ -27,7 +27,8 @@ budget:
 # Tidsgränser per nivå: request_timeout_s per modellanrop, run_budget_s för hela körningen
 # (alla försök och reservmodeller). Jobbets timeout-minutes i workflowen ska vara större än
 # run_budget_s plus uppstart, så att en statusrapport hinner postas i stället för att GitHub
-# dödar jobbet. Uppmätt på Vertex (djup + sökning + hög thinking): median ~6,7 min, p95 ~8,7 min.
+# dödar jobbet. snabb och standard körs på ubuntu-slim (1 kärna, en tredjedel av priset, högst 15 min
+# per jobb) och måste rymmas där; djup körs på ubuntu-latest. Uppmätt på Vertex (djup + sökning + hög thinking): median ~6,7 min, p95 ~8,7 min.
 
 tiers:
   snabb:
@@ -48,9 +49,9 @@ tiers:
     thinking_level: low
     max_output_tokens: 16000
     grounding: false
-    request_timeout_s: 360
-    run_budget_s: 900              # omförsök (360 s) plus reserv (360 s) plus marginal
-    job_timeout_minutes: 18
+    request_timeout_s: 330
+    run_budget_s: 720              # omförsök (330 s) plus reserv (330 s) plus marginal; ryms i ubuntu-slim (jobbgräns 15 min)
+    job_timeout_minutes: 14
   djup:
     description: arkitektur, svår felsökning, säkerhet, utredningar
     # Jämförelse 2026-12-06 (Lärarkalendern #41, samma fråga): alla fyra gemini-4 rätt; carbon mest
